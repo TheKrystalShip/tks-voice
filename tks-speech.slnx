@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/Speech/TheKrystalShip.Speech.csproj" />
+  <Project Path="src/Speech.Engine/TheKrystalShip.Speech.Engine.csproj" />
+  <Project Path="tests/Speech.Tests/Speech.Tests.csproj" />
+</Solution>
