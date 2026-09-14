@@ -4,6 +4,23 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-09-14
+
+### Added
+
+- `SpokenTranscript.Clean` (`TheKrystalShip.Speech` 1.1.0) takes whisper's notes about non-speech
+  out of a transcript — `[BLANK_AUDIO]`, `[MUSIC]`, `(wind blowing)` — for every surface that
+  listens, beside `SpokenSentences` and `SpokenVocabulary`. Which parts of a transcript are speech
+  is a fact about the recogniser, and two surfaces answering it separately answer it differently.
+
+### Fixed
+
+- An opening bracket with nothing to close it no longer swallows the rest of the sentence. Read as
+  the start of a note, "Hey assistant [restart factorio" came back as "Hey assistant": a bare
+  trigger, which opens a follow-up window instead of doing anything and loses the request without a
+  word. A span is removed only when its closing mark is found, and brackets left without a partner
+  are dropped as characters. Square and round brackets never close each other.
+
 ## [2.5.1] - 2026-09-14
 
 ### Fixed
