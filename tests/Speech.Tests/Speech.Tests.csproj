@@ -26,6 +26,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Speech/TheKrystalShip.Speech.csproj" />
     <ProjectReference Include="../../src/Speech.Engine/TheKrystalShip.Speech.Engine.csproj" />
+    <ProjectReference Include="../../src/Speech.Engine.Kokoro/TheKrystalShip.Speech.Engine.Kokoro.csproj" />
   </ItemGroup>
 
 </Project>

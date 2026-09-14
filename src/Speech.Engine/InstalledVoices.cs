@@ -16,13 +16,13 @@ namespace TheKrystalShip.Speech.Engine;
 /// a listing of 28 becomes one of 157.
 /// </para>
 /// </remarks>
-internal static class InstalledVoices
+public static class InstalledVoices
 {
     /// <summary>Where the <c>.npy</c> voice files live — beside the binary, as they are published.</summary>
-    internal static string Directory { get; } = Path.Combine(AppContext.BaseDirectory, "voices");
+    public static string Directory { get; } = Path.Combine(AppContext.BaseDirectory, "voices");
 
     /// <summary>Every voice on this host, unordered.</summary>
-    internal static IEnumerable<string> All()
+    public static IEnumerable<string> All()
     {
         if (!System.IO.Directory.Exists(Directory)) return [];
 
@@ -63,7 +63,7 @@ internal static class InstalledVoices
     /// Matched against the listing rather than composed into a path: a voice name is configuration,
     /// and configuration that reaches the filesystem unchecked is how <c>..</c> gets read as a voice.
     /// </remarks>
-    internal static string? Find(string? name)
+    public static string? Find(string? name)
     {
         string wanted = (name ?? string.Empty).Trim();
         if (wanted.Length == 0) return null;

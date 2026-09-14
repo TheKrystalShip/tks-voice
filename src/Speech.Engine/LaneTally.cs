@@ -22,7 +22,7 @@ namespace TheKrystalShip.Speech.Engine;
 /// requests that happened to work.
 /// </para>
 /// </remarks>
-internal sealed class LaneTally
+public sealed class LaneTally
 {
     /// <summary>How many recent passes to remember. Enough for a percentile, small enough to scan.</summary>
     private const int Remembered = 64;

@@ -4,6 +4,98 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.1] - 2026-09-14
+
+### Fixed
+
+- The startup warm-up puts noise through the recogniser rather than silence. Digital silence
+  compiles the encoder and then decodes nothing, so the decoder's pipelines stayed cold and the
+  first real utterance still paid for them — 2,847 ms against 429 ms once something has actually
+  been decoded. Noise makes whisper produce tokens, which is the half that was being missed.
+
+## [2.5.0] - 2026-09-14
+
+### Changed
+
+- Loading at startup now also puts one request through the recogniser, because loading a model is
+  not the same as being ready to use it: a GPU backend compiles its compute pipelines the first
+  time a graph actually runs, not when the weights are read. Measured on a Quadro P2000, a first
+  recognition takes about three seconds against a quarter of a second for every one after it, and
+  without this that first one is whoever speaks first. Silence compiles them just as well. A
+  warm-up that fails is logged and does not stop the host serving — what it avoids is latency,
+  not correctness.
+
+## [2.4.0] - 2026-09-14
+
+### Added
+
+- A host can say how much of whisper's thirty-second window to encode. Whisper pads every clip to
+  thirty seconds, so a one-second command costs the same encode as a thirty-second one, and on a
+  modest card that is most of what a spoken command takes: measured on a Quadro P2000, a
+  three-second clip takes 870 ms with the full window and 183 ms with four seconds of it. Audio
+  longer than the window is truncated rather than refused, so it is sized to the longest thing a
+  host expects to hear.
+
+## [2.3.0] - 2026-09-14
+
+### Added
+
+- The whisper loader's own diagnostics are forwarded to the host's log. It knows every directory
+  it looked in and why each was rejected, and by default it reports none of that: the exception
+  thrown when everything failed names no path at all. On a host running natives it built itself,
+  that silence is the difference between a one-line fix and an afternoon.
+
+## [2.2.0] - 2026-09-14
+
+### Added
+
+- A host says which whisper runtimes to try, and in what order. A host knows what card it has
+  and the engine does not, and the previous behaviour — the card through CUDA, then the
+  processor — silently skipped a host whose natives were built for anything else: the loader
+  looks only in the directories named by the runtimes it was asked for, so a Vulkan build sat
+  unfound beside a loader that never looked at it. Naming a runtime whose files were never
+  shipped is skipped rather than an error, and a list matching nothing is logged rather than
+  left to look like a missing model.
+
+## [2.1.0] - 2026-09-14
+
+### Added
+
+- A host can have the models load when the engine starts rather than when something first asks.
+  Holding the models and loading them early are two different halves of keeping a host warm:
+  a zero idle window stops the second request paying for a load, and this stops the first one
+  paying for it. On a card that also compiles its compute pipelines the first time it is asked,
+  that first request is several seconds, and it is the one somebody is actually waiting on.
+
+## [2.0.0] - 2026-09-14
+
+### Changed
+
+- Synthesis is a package a host references, not a flag it sets. A host that answers out loud
+  registers `KokoroSynthesis` from `TheKrystalShip.Speech.Engine.Kokoro`; a host that only
+  listens references nothing and compiles against none of it. The flag it replaces was honest
+  about runtime behaviour and dishonest about cost: measured on a recognition-only host, Kokoro's
+  text normalisation put **73 MB** of managed assemblies into the publish — 69 MB of it one
+  assembly — for a process that would never call any of it. Registering the implementation is now
+  the switch, and there is nothing to set.
+- The engine takes an `ISynthesiserFactory` rather than constructing a synthesiser, so when the
+  models load stays the engine's decision and what loads stays the host's.
+
+## [1.1.0] - 2026-09-14
+
+### Added
+
+- A host can name the whisper library the engine loads, instead of taking one of the prebuilt
+  runtimes. Which native a machine can actually run is a fact about that machine, and both ways
+  of getting it wrong fail quietly rather than loudly: a CUDA build carrying no PTX for an older
+  card falls back to the processor at a fortieth of the speed, and a CPU backend compiled for
+  AVX2 loads fine on a processor without it and dies on the first request that reaches one of
+  those instructions. Left empty, the loader probes what the application shipped with.
+- What loaded is reported as what it is. A library the host handed to the loader is named in the
+  status, because the loader reports nothing about a choice it did not make and "unknown" alone
+  leaves no way to tell a correct build from a stale one. It still claims no accelerator: whether
+  the model reached the card is whisper's decision, and nothing here has been told the answer.
+
 ## [1.0.0] - 2026-09-14
 
 ### Added

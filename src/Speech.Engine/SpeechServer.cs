@@ -29,7 +29,11 @@ namespace TheKrystalShip.Speech.Engine;
 /// </para>
 /// </remarks>
 public sealed class SpeechServer(
-    Socket listener, SpeechEngineOptions options, ISpeechHealth lifecycle, ILogger logger)
+    Socket listener,
+    SpeechEngineOptions options,
+    ISpeechHealth lifecycle,
+    ILogger logger,
+    ISynthesiserFactory? synthesis = null)
 {
     private readonly SemaphoreSlim _loading = new(1, 1);
 
@@ -54,7 +58,7 @@ public sealed class SpeechServer(
     /// the CPU is slower in a way that every surface waiting on it feels.
     /// </para>
     /// </remarks>
-    private void ReportEngines(SpeechRecogniser ears, SpeechSynthesiser? mouth)
+    private void ReportEngines(SpeechRecogniser ears, ISynthesiser? mouth)
     {
         Report(SpeechComponents.Hearing, ears.IsAvailable, ears.Runtime, ears.Detail,
             "nothing said to this host will be understood");
@@ -104,7 +108,7 @@ public sealed class SpeechServer(
 
     private long _nextSurface;
     private SpeechRecogniser? _ears;
-    private SpeechSynthesiser? _mouth;
+    private ISynthesiser? _mouth;
     private string _voice = options.Voice;
     private DateTimeOffset _lastAsked = DateTimeOffset.UtcNow;
     private DateTimeOffset? _loadedAt;
@@ -117,6 +121,15 @@ public sealed class SpeechServer(
         using var stopping = CancellationTokenSource.CreateLinkedTokenSource(ct, idle.Token);
 
         Task watching = IdleAsync(idle, stopping.Token);
+
+        // Ahead of anyone asking, when the host wants it. A load and the card's one-off pipeline
+        // compile are several seconds, and paying them here costs a slower startup rather than a
+        // room waiting on the first thing somebody says.
+        if (options.LoadAtStartup)
+        {
+            await LoadedAsync(stopping.Token);
+            await WarmAsync(stopping.Token);
+        }
 
         logger.LogInformation(
             "Speech: serving on {Socket} — models load on demand, {Idle}",
@@ -391,6 +404,51 @@ public sealed class SpeechServer(
         return SpeechProtocol.Outcome.Done;
     }
 
+    /// <summary>
+    /// Puts one request through the recogniser so the first real one does not have to be the first.
+    /// </summary>
+    /// <remarks>
+    /// <b>Loading a model is not the same as being ready to use it.</b> A GPU backend compiles its
+    /// compute pipelines the first time a graph actually runs, not when the weights are read, and on
+    /// a modest card that is several seconds — measured on a Quadro P2000, a first recognition takes
+    /// about three seconds against a quarter of a second for every one after it. Silence is enough to
+    /// compile them, and costs nothing to make up.
+    /// </remarks>
+    private async Task WarmAsync(CancellationToken ct)
+    {
+        if (_ears is not { IsAvailable: true }) return;
+
+        try
+        {
+            // Noise rather than silence, because the two warm different halves. Digital silence
+            // compiles the encoder and then decodes nothing, so the decoder's pipelines are still
+            // cold and the first real utterance pays for them — measured at 2.8 s against a quarter
+            // of a second once something has actually been decoded. Noise makes whisper produce
+            // tokens, which is the part that was missing.
+            var timer = Stopwatch.StartNew();
+            byte[] noise = new byte[16000 * 2 * 2];
+            var random = new Random(0);
+            for (int i = 0; i + 1 < noise.Length; i += 2)
+            {
+                short sample = (short)random.Next(-1200, 1200);
+                noise[i] = (byte)(sample & 0xFF);
+                noise[i + 1] = (byte)((sample >> 8) & 0xFF);
+            }
+
+            await _ears.ReadAsync(noise, string.Empty, false, ct);
+            timer.Stop();
+
+            logger.LogInformation(
+                "Speech: warm — first recognition through in {Elapsed}ms", timer.ElapsedMilliseconds);
+        }
+        catch (Exception ex)
+        {
+            // A warm-up that fails is not a reason to refuse to serve: the models loaded, and the
+            // cost this avoids is latency rather than correctness.
+            logger.LogWarning(ex, "Speech: could not warm the recogniser");
+        }
+    }
+
     /// <summary>Loads the models, once, however many surfaces arrive at the same moment.</summary>
     private async Task LoadedAsync(CancellationToken ct)
     {
@@ -402,16 +460,15 @@ public sealed class SpeechServer(
             if (_ears is not null) return;
 
             var timer = Stopwatch.StartNew();
-            var ears = new SpeechRecogniser(options.ModelPath, options.UseGpu, logger);
+            var ears = new SpeechRecogniser(
+                options.ModelPath, options.UseGpu, logger, options.NativeLibraryPath,
+                options.Accelerators, options.AudioContextFrames);
 
-            // A host that does not answer out loud loads no synthesiser at all, rather than loading
-            // one and finding it has no model. The difference is about a gigabyte of memory and the
-            // ONNX runtime that comes with it, and the protocol has always had an answer for a host
-            // that cannot speak, so nothing above this notices which kind of host it is talking to.
-            SpeechSynthesiser? mouth = options.Synthesis
-                ? new SpeechSynthesiser(
-                    options.SpeechModelPath, options.SpeakUseGpu, _voice, options.SpeechRate, logger)
-                : null;
+            // A host that does not answer out loud registered no synthesiser, so there is nothing
+            // to load and nothing of one linked into the process. The protocol has always had an
+            // answer for a host that cannot speak, so nothing above this notices which kind of host
+            // it is talking to.
+            ISynthesiser? mouth = synthesis?.Create(options, _voice, logger);
             timer.Stop();
 
             _mouth = mouth;

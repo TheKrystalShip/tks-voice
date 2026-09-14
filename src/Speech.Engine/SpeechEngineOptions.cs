@@ -29,24 +29,69 @@ public sealed class SpeechEngineOptions
     public bool UseGpu { get; set; } = true;
 
     /// <summary>
+    /// Which whisper runtimes to try, in order — <c>vulkan</c>, <c>cuda</c>, <c>cpu</c>,
+    /// <c>coreml</c>, <c>openvino</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>A host knows what card it has; the engine does not.</b> The loader takes the first runtime
+    /// that initialises, so the order is a preference and the last entry is the fallback. Naming a
+    /// runtime whose files were never shipped is not an error, it is simply skipped — which is why a
+    /// list that matches nothing ends as a host that cannot hear, and says so.
+    /// </para>
+    /// <para>
+    /// Empty keeps the common case: the card through CUDA, then the processor, or the processor
+    /// alone when <see cref="UseGpu"/> is off.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<string> Accelerators { get; set; } = [];
+
+    /// <summary>
+    /// How much of whisper's thirty-second window to actually encode, in encoder frames, or zero to
+    /// encode all of it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>whisper pads every clip to thirty seconds</b>, so by default a one-second utterance costs
+    /// the same encode as a thirty-second one — and on a modest card that is most of the time a
+    /// spoken command takes. Measured on a Quadro P2000: a three-second clip takes 870 ms with the
+    /// full window and 183 ms with the window set to four seconds.
+    /// </para>
+    /// <para>
+    /// Roughly fifty frames to the second, so 200 is four seconds and 300 is six. Anything longer
+    /// than the window is <b>truncated, not rejected</b>, so it is sized to the longest thing a host
+    /// expects to hear rather than to the shortest. A smaller window also makes the occasional
+    /// repeated phrase more likely, which is the trade being made.
+    /// </para>
+    /// </remarks>
+    public int AudioContextFrames { get; set; }
+
+    /// <summary>
+    /// The whisper library to load, when this host supplies its own instead of using a prebuilt one.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Which native a machine can run is a fact about that machine.</b> The prebuilt runtimes
+    /// cover the common cases and this is empty for a host that fits one of them. A host that does
+    /// not names its own build here, and the two reasons it might are worth stating because both
+    /// fail quietly rather than loudly: a CUDA native compiled for newer cards carries no PTX, so an
+    /// older card silently falls back to the processor at a fortieth of the speed; and a CPU backend
+    /// compiled for AVX2 does not refuse to load on a processor without it, it dies on the first
+    /// request that reaches one of those instructions.
+    /// </para>
+    /// <para>
+    /// Empty leaves the loader to probe the runtimes the application shipped with.
+    /// </para>
+    /// </remarks>
+    public string NativeLibraryPath { get; set; } = string.Empty;
+
+    /// <summary>
     /// The Kokoro model used to synthesise speech. Ignored when <see cref="Synthesis"/> is off.
     /// </summary>
     public string SpeechModelPath { get; set; } = string.Empty;
 
     /// <summary>Whether to synthesise on the graphics card, falling back to the processor.</summary>
     public bool SpeakUseGpu { get; set; } = true;
-
-    /// <summary>
-    /// Whether this host answers out loud at all.
-    /// </summary>
-    /// <remarks>
-    /// <b>A host that cannot speak is a normal host, not a broken one.</b> The protocol has said so
-    /// since it was written: a request to synthesise on a host with no synthesiser is answered
-    /// <c>Unavailable</c>, which every client already reads as an absence rather than a failure. Off,
-    /// nothing is loaded and nothing is reported, and a surface that asks gets the same answer it
-    /// would get from a host whose model file had gone missing.
-    /// </remarks>
-    public bool Synthesis { get; set; } = true;
 
     /// <summary>Which of Kokoro's voices this host speaks in.</summary>
     public string Voice { get; set; } = "af_heart";
@@ -72,6 +117,18 @@ public sealed class SpeechEngineOptions
     /// process.
     /// </summary>
     public int IdleMinutes { get; set; }
+
+    /// <summary>
+    /// Whether the models load when the engine starts rather than when something first asks.
+    /// </summary>
+    /// <remarks>
+    /// <b>The two halves of keeping a host warm, and both are needed.</b> Holding the models
+    /// (<see cref="IdleMinutes"/> of zero) stops the second request paying for a load; loading at
+    /// startup stops the <em>first</em> one paying for it. On a card that also compiles its compute
+    /// pipelines the first time it is asked, that first request is several seconds, and it is the
+    /// one somebody is waiting on.
+    /// </remarks>
+    public bool LoadAtStartup { get; set; }
 
     /// <summary>The unix socket the engine serves on.</summary>
     public string SocketPath { get; set; } = string.Empty;

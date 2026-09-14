@@ -2,6 +2,8 @@ using System.Diagnostics;
 
 using Microsoft.Extensions.Logging;
 
+using Whisper.net.Logger;
+
 using Whisper.net;
 using Whisper.net.LibraryLoader;
 
@@ -34,15 +36,23 @@ internal sealed class SpeechRecogniser : IDisposable
     private readonly WhisperFactory? _factory;
     private readonly LaneTally _tally = new();
     private readonly string _modelPath;
+    private readonly int _audioContextFrames;
 
     private WhisperProcessor? _processor;
     private string _vocabulary = string.Empty;
     private bool _disposed;
 
-    public SpeechRecogniser(string modelPath, bool useGpu, ILogger logger)
+    public SpeechRecogniser(
+        string modelPath,
+        bool useGpu,
+        ILogger logger,
+        string nativeLibraryPath = "",
+        IReadOnlyList<string>? accelerators = null,
+        int audioContextFrames = 0)
     {
         _logger = logger;
         _modelPath = modelPath ?? string.Empty;
+        _audioContextFrames = audioContextFrames;
 
         if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
         {
@@ -58,9 +68,56 @@ internal sealed class SpeechRecogniser : IDisposable
         // initialises, so a host whose driver is mid-upgrade, or which has no NVIDIA card at all, gets
         // a slower recogniser rather than no voice surface. Which one it settled on is logged, because
         // the difference is a factor of forty and is otherwise invisible.
-        RuntimeOptions.RuntimeLibraryOrder = useGpu
-            ? [RuntimeLibrary.Cuda, RuntimeLibrary.Cpu]
-            : [RuntimeLibrary.Cpu];
+        // A host that built its own library names it, and the loader takes it as given rather than
+        // probing: the probe exists to choose between prebuilt runtimes, and a host supplying its own
+        // has already made that choice for reasons the probe cannot see.
+        // Whisper.net's loader knows exactly which directories it looked in and why each one was
+        // rejected, and by default it says none of it — the exception it throws when everything
+        // failed names no path at all. On a host whose natives are its own build, that is the
+        // difference between a one-line fix and an afternoon, so its diagnostics are forwarded here
+        // whether or not anything is listening at debug level.
+        LogProvider.AddLogger((level, message) =>
+        {
+            if (message is null) return;
+            _logger.Log(
+                level switch
+                {
+                    WhisperLogLevel.Error => LogLevel.Warning,
+                    WhisperLogLevel.Warning => LogLevel.Warning,
+                    _ => LogLevel.Debug,
+                },
+                "Speech: whisper loader — {Message}", message);
+        });
+
+        if (!string.IsNullOrWhiteSpace(nativeLibraryPath))
+        {
+            RuntimeOptions.LibraryPath = nativeLibraryPath;
+        }
+
+        // A host that named its runtimes gets exactly those, in its order. One that named none keeps
+        // the common case: the card through CUDA, then the processor.
+        List<RuntimeLibrary> order = accelerators is { Count: > 0 }
+            ? [.. accelerators.Select(Named).Where(r => r is not null).Select(r => r!.Value)]
+            : useGpu ? [RuntimeLibrary.Cuda, RuntimeLibrary.Cpu] : [RuntimeLibrary.Cpu];
+
+        if (order.Count == 0)
+        {
+            _logger.LogWarning(
+                "Speech: none of the runtimes asked for ({Asked}) is one this build knows, so the "
+                + "loader has nothing to try", string.Join(", ", accelerators ?? []));
+        }
+
+        RuntimeOptions.RuntimeLibraryOrder = order;
+
+        static RuntimeLibrary? Named(string name) => name.Trim().ToLowerInvariant() switch
+        {
+            "vulkan" => RuntimeLibrary.Vulkan,
+            "cuda" => RuntimeLibrary.Cuda,
+            "cpu" => RuntimeLibrary.Cpu,
+            "coreml" => RuntimeLibrary.CoreML,
+            "openvino" => RuntimeLibrary.OpenVino,
+            _ => null,
+        };
 
         try
         {
@@ -81,9 +138,17 @@ internal sealed class SpeechRecogniser : IDisposable
                 _ => "gpu",
             };
 
-            Detail = Runtime == "unknown"
-                ? Path.GetFileName(modelPath)
-                : $"{Path.GetFileName(modelPath)} on the {Runtime.ToUpperInvariant()}";
+            // A host that supplied its own library gets told which one, because the loader reports
+            // nothing about a library it was handed rather than chose, and "unknown" on its own
+            // leaves an operator with no way to tell a correct build from a stale one. What it does
+            // NOT do is claim a card: whether the model reached the GPU is whisper's decision and
+            // nothing here has been told the answer.
+            Detail = (Runtime, string.IsNullOrWhiteSpace(nativeLibraryPath)) switch
+            {
+                ("unknown", false) => $"{Path.GetFileName(modelPath)} on {nativeLibraryPath}",
+                ("unknown", true) => Path.GetFileName(modelPath),
+                _ => $"{Path.GetFileName(modelPath)} on the {Runtime.ToUpperInvariant()}",
+            };
 
             _logger.LogInformation(
                 "Speech: recognition ready — {Model}, on the {Runtime}, loaded in {Elapsed}ms",
@@ -246,6 +311,14 @@ internal sealed class SpeechRecogniser : IDisposable
     private WhisperProcessor Build(string vocabulary)
     {
         WhisperProcessorBuilder builder = _factory!.CreateBuilder().WithLanguage("en");
+
+        // Whisper encodes a thirty-second window whatever it was given, so a host that only ever
+        // hears short commands pays for twenty-nine seconds of silence on every one of them.
+        if (_audioContextFrames > 0)
+        {
+            builder = builder.WithAudioContextSize(_audioContextFrames);
+        }
+
         return (vocabulary.Length == 0 ? builder : builder.WithPrompt(vocabulary)).Build();
     }
 

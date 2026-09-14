@@ -8,7 +8,10 @@ using KokoroSharp.Processing;
 
 using Microsoft.Extensions.Logging;
 
-namespace TheKrystalShip.Speech.Engine;
+using TheKrystalShip.Speech;
+using TheKrystalShip.Speech.Engine;
+
+namespace TheKrystalShip.Speech.Engine.Kokoro;
 
 /// <summary>
 /// Kokoro, loaded. Words in, audio out.
@@ -30,7 +33,7 @@ namespace TheKrystalShip.Speech.Engine;
 /// recognition pays a fixed price per utterance whatever its length, and this pays per character.
 /// </para>
 /// </remarks>
-internal sealed class SpeechSynthesiser : IDisposable
+public sealed class SpeechSynthesiser : ISynthesiser
 {
     /// <summary>
     /// Teaches the ONNX Runtime's P/Invokes where their library actually is on this host.
