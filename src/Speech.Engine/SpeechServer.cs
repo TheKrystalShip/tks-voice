@@ -279,6 +279,21 @@ public sealed class SpeechServer(
                     break;
                 }
 
+                case SpeechProtocol.Kind.Scan:
+                {
+                    (uint id, byte[] audio) = SpeechProtocol.ReadScan(payload);
+
+                    await LoadedAsync(ct);
+
+                    (SpeechProtocol.Outcome outcome, SpeechScan scan) = _ears is null
+                        ? (SpeechProtocol.Outcome.Unavailable, SpeechScan.Empty)
+                        : await _ears.ScanAsync(audio, ct);
+
+                    await SendAsync(stream, writing, SpeechProtocol.Kind.Scanned,
+                        SpeechProtocol.Scanned(id, outcome, scan), ct);
+                    break;
+                }
+
                 case SpeechProtocol.Kind.Synthesize:
                 {
                     (uint id, string named, string text) = SpeechProtocol.ReadSynthesize(payload);
@@ -436,6 +451,11 @@ public sealed class SpeechServer(
             }
 
             await _ears.ReadAsync(noise, string.Empty, false, ct);
+
+            // The scan processor encodes a different window, which is a different graph with pipelines
+            // of its own; warming the reader leaves it cold. Nothing else is using the card yet, so a
+            // scan, which never waits, gets it.
+            if (_ears.CanScan) await _ears.ScanAsync(noise, ct);
             timer.Stop();
 
             logger.LogInformation(
@@ -462,7 +482,7 @@ public sealed class SpeechServer(
             var timer = Stopwatch.StartNew();
             var ears = new SpeechRecogniser(
                 options.ModelPath, options.UseGpu, logger, options.NativeLibraryPath,
-                options.Accelerators, options.AudioContextFrames);
+                options.Accelerators, options.AudioContextFrames, options.ScanAudioContextFrames);
 
             // A host that does not answer out loud registered no synthesiser, so there is nothing
             // to load and nothing of one linked into the process. The protocol has always had an
@@ -566,6 +586,7 @@ public sealed class SpeechServer(
         // A lane that has not been loaded still knows its model path, so the file it is waiting on can
         // be reported as present or missing before anything has needed it.
         Hearing = _ears?.Reported() ?? Waiting(options.ModelPath),
+        Scanning = _ears?.ReportedScanning() ?? Waiting(options.ModelPath),
         Speaking = _mouth?.Reported() ?? Waiting(options.SpeechModelPath),
     };
 

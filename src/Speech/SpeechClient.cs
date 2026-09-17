@@ -147,6 +147,49 @@ public sealed class SpeechClient : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
+    /// Looks through a few seconds of somebody talking — 16kHz mono signed 16-bit PCM — for what was
+    /// said and when. Never waits for the recogniser.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Busy is the ordinary answer under load</b>, not a failure: the daemon turns a scan away
+    /// whenever a read is running or a command is waiting for one, so a caller offers the window again
+    /// a moment later rather than queueing behind somebody's command.
+    /// </para>
+    /// <para>
+    /// Sized for windows of about three seconds. The daemon's scan processor encodes a fixed window of
+    /// its own, and audio longer than that is truncated.
+    /// </para>
+    /// <para>
+    /// <b>Unavailable</b> when this host has no daemon or no model, and also when its daemon has no scan
+    /// lane: <see cref="SpeechStatus.Scanning"/> says which before anything is scanned, and a daemon
+    /// that predates scanning drops the request, which comes back as <b>Failed</b> after
+    /// <see cref="ScanWithin"/>.
+    /// </para>
+    /// </remarks>
+    public async Task<(SpeechProtocol.Outcome Outcome, SpeechScan Scan)> ScanAsync(
+        byte[] pcm16k, CancellationToken ct = default)
+    {
+        (SpeechProtocol.Outcome outcome, byte[] payload) = await AskAsync(
+            SpeechProtocol.Kind.Scan, id => SpeechProtocol.Scan(id, pcm16k), ScanWithin, ct)
+            .ConfigureAwait(false);
+
+        if (outcome != SpeechProtocol.Outcome.Done) return (outcome, SpeechScan.Empty);
+
+        (_, SpeechProtocol.Outcome said, SpeechScan scan) = SpeechProtocol.ReadScanned(payload);
+        return (said, scan);
+    }
+
+    /// <summary>
+    /// How long a scan may take before it is given up on.
+    /// </summary>
+    /// <remarks>
+    /// A scan is a quarter of a second on a modest card and never queues, so anything this long is a
+    /// daemon that is not answering scans at all — and the window it was about is stale well before.
+    /// </remarks>
+    public static readonly TimeSpan ScanWithin = TimeSpan.FromSeconds(5);
+
+    /// <summary>
     /// Says <paramref name="text"/>, as 24kHz mono signed 16-bit PCM. Null when it could not be said.
     /// </summary>
     /// <param name="text">What to say. Plain text — markup is read out as the characters it is.</param>

@@ -4,6 +4,34 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0] - 2026-09-17
+
+### Added
+
+- A scan lane (`TheKrystalShip.Speech` 1.2.0, `TheKrystalShip.Speech.Engine` 2.6.0): a surface sends
+  a few seconds of somebody talking as `Scan` and gets back the text with the time of every token
+  (`SpeechScan`, `SpeechClient.ScanAsync`). It exists so a bot in a channel of open microphones can
+  find its name mid-conversation instead of waiting for a pause that never comes, and
+  `SpeechScan.StartOf` says where to start listening from. That is the end of the word before the
+  name rather than the name's own token time. Measured on whisper-small against a known onset, the
+  name's token landed exactly in two cases out of four, 800 ms early in one and 580 ms late in
+  another; the late one would have cut "hey movie" off the command. The preceding word's end was
+  right in all four.
+- Scans run on a second processor over the same loaded model, sized by `ScanAudioContextFrames`
+  (200 frames by default, zero for none). The settings are measured on a Quadro P2000:
+  - A 200-frame window reads three-second clips in about 250 ms.
+  - A 150-frame window, which the audio fills, looped and took up to 15 s.
+  - No temperature fallback (those retries are the slow reads), a single segment, capped tokens and
+    no carried context cost nothing measurable.
+  - Token timestamps add about 10 ms.
+  - The second processor adds no memory visible on the card.
+- Commands come first on the card. A scan is answered `Busy` while a read runs or a `Transcribe` is
+  waiting for one, so a command waits at most for the scan already running. On the P2000, with two
+  scanners hammering the daemon, a read's median went from 364 to 478 ms. A second whisper daemon
+  was not the answer: on one card both slow down by the other's share.
+- The status report carries the lane as `scan.*`, and the startup warm-up runs the scan processor
+  too, since its different window is a different graph with its own pipelines to compile.
+
 ## [2.6.0] - 2026-09-14
 
 ### Added

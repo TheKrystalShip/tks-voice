@@ -67,6 +67,25 @@ public sealed class SpeechEngineOptions
     public int AudioContextFrames { get; set; }
 
     /// <summary>
+    /// The encoded window scans are read in, in encoder frames, or zero for a daemon that answers no
+    /// scans.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A scan is a surface looking through the last few seconds of somebody talking for words
+    /// addressed to it, on a second processor sharing the loaded model. It costs nothing until a
+    /// surface scans.
+    /// </para>
+    /// <para>
+    /// <b>Sized to be longer than the windows surfaces send, not equal to them.</b> Surfaces scan three
+    /// seconds at a time; 200 frames is four seconds. Measured on a Quadro P2000, three-second windows
+    /// read in a quarter of a second at 200 and ran away into repeated phrases taking up to 15 s at 150,
+    /// where the audio fills the window.
+    /// </para>
+    /// </remarks>
+    public int ScanAudioContextFrames { get; set; } = 200;
+
+    /// <summary>
     /// The whisper library to load, when this host supplies its own instead of using a prebuilt one.
     /// </summary>
     /// <remarks>

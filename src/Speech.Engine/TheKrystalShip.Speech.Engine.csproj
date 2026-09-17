@@ -12,7 +12,7 @@
          lifetime, somewhere to report degradation, and the paths; everything a host is for — how it
          is configured, what it writes to, what it calls itself — stays in the host. -->
     <PackageId>TheKrystalShip.Speech.Engine</PackageId>
-    <Version>2.5.1</Version>
+    <Version>2.6.0</Version>
     <Authors>Heisenberg</Authors>
     <Description>The engine behind a speech daemon: the socket server, the whisper recogniser and the optional Kokoro synthesiser, driven by a host that owns its own configuration and lifetime.</Description>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>

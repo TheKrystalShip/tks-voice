@@ -34,6 +34,22 @@ the load again in front of whoever speaks next — so it stays resident and load
 
 The engine has no opinion about which is correct. It reads one number.
 
+## Scanning for words while people keep talking
+
+A surface in a voice channel cannot wait for somebody to stop talking before it looks for its name,
+because in a channel of open microphones nobody does. So it scans: every few hundred milliseconds it
+sends the last three seconds of each speaker as a `Scan`, and the daemon answers with the text and
+the time of every token (`SpeechScan`), which says where to start listening from.
+
+- **Scans run on a second processor over the same loaded model**, sized by
+  `ScanAudioContextFrames` (four seconds by default, zero for a daemon that answers none), unprimed,
+  and kept from the temperature-fallback retries that turn a quarter-second read into fifteen.
+- **A scan never waits and never stands in front of a read.** It is answered `Busy` while the card
+  is running anything or a `Transcribe` is waiting for it, so the most a command ever waits behind
+  scanning is the one scan already running.
+- **The status report carries it as its own lane**, `scan.*`, where turned-away scans are counted
+  as rejected: that is the lane giving way, not failing.
+
 ## A host that cannot speak
 
 Synthesis is registered, not assumed. With `Synthesis` off nothing is loaded, nothing is reported

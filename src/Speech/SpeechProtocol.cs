@@ -7,8 +7,8 @@ namespace TheKrystalShip.Speech;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Four questions and their answers.</b> Load the models, read this audio, say these words, and
-/// what voices are there. The daemon holds no per-client state beyond the models themselves — the
+/// <b>A handful of questions and their answers.</b> Load the models, read this audio, look through
+/// this audio for words, say these words, what voices are there, and how the daemon is doing. The daemon holds no per-client state beyond the models themselves — the
 /// names to expect travel with each utterance and the voice to speak in is the host's, so a client
 /// that reconnects after the daemon idled out is answered exactly as one that never left.
 /// </para>
@@ -94,6 +94,27 @@ public static class SpeechProtocol
 
         /// <summary>The answer to <see cref="Status"/>.</summary>
         Reported = 12,
+
+        /// <summary>
+        /// Look through a few seconds of somebody talking for words addressed to this host.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Never waits.</b> A surface scans everyone in a channel continuously, and a scan that
+        /// queued would sit in front of somebody's command. It is answered <see cref="Outcome.Busy"/>
+        /// while a read is running or a <see cref="Transcribe"/> is waiting for one.
+        /// </para>
+        /// <para>
+        /// Read unprimed, on a processor sized for short windows, and answered with the time of every
+        /// word — which is what lets a surface start listening from just before the words it found.
+        /// Its own message rather than a flag on <see cref="Transcribe"/>, because the answer has a
+        /// different shape.
+        /// </para>
+        /// </remarks>
+        Scan = 13,
+
+        /// <summary>The answer to <see cref="Scan"/>: the words, and when each was said.</summary>
+        Scanned = 14,
     }
 
     /// <summary>
@@ -181,7 +202,7 @@ public static class SpeechProtocol
         return true;
     }
 
-    // The payload encodings. Deliberately hand-written rather than serialised: there are nine of them,
+    // The payload encodings. Deliberately hand-written rather than serialised: there are a dozen,
     // audio as a length-prefixed byte array costs one copy where a serialiser would cost several, and
     // a contract this small is easier to read as offsets than as attributes.
 
@@ -244,6 +265,72 @@ public static class SpeechProtocol
 
     public static (uint Id, Outcome Outcome, string Text) ReadTranscribed(byte[] payload) =>
         (IdOf(payload), (Outcome)payload[4], Encoding.UTF8.GetString(payload, 5, payload.Length - 5));
+
+    public static byte[] Scan(uint id, byte[] audio)
+    {
+        byte[] payload = new byte[4 + audio.Length];
+
+        BitConverter.TryWriteBytes(payload.AsSpan(0, 4), id);
+        audio.CopyTo(payload, 4);
+
+        return payload;
+    }
+
+    public static (uint Id, byte[] Audio) ReadScan(byte[] payload) => (IdOf(payload), payload[4..]);
+
+    /// <summary>
+    /// A scan's answer: the text, then each token as its start and end in milliseconds from the
+    /// start of the audio and its text, length-prefixed.
+    /// </summary>
+    public static byte[] Scanned(uint id, Outcome outcome, SpeechScan scan)
+    {
+        using var buffer = new MemoryStream();
+        using var writer = new BinaryWriter(buffer, Encoding.UTF8, leaveOpen: true);
+
+        writer.Write(id);
+        writer.Write((byte)outcome);
+        WriteText(writer, scan.Text);
+        writer.Write(scan.Tokens.Count);
+        foreach (SpokenToken token in scan.Tokens)
+        {
+            writer.Write(token.StartMs);
+            writer.Write(token.EndMs);
+            WriteText(writer, token.Text);
+        }
+
+        writer.Flush();
+        return buffer.ToArray();
+
+        static void WriteText(BinaryWriter writer, string text)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(text);
+            writer.Write(bytes.Length);
+            writer.Write(bytes);
+        }
+    }
+
+    public static (uint Id, Outcome Outcome, SpeechScan Scan) ReadScanned(byte[] payload)
+    {
+        using var reader = new BinaryReader(new MemoryStream(payload), Encoding.UTF8);
+
+        uint id = reader.ReadUInt32();
+        var outcome = (Outcome)reader.ReadByte();
+        string text = ReadText(reader);
+
+        int count = reader.ReadInt32();
+        var tokens = new SpokenToken[count];
+        for (int i = 0; i < count; i++)
+        {
+            int start = reader.ReadInt32();
+            int end = reader.ReadInt32();
+            tokens[i] = new SpokenToken(ReadText(reader), start, end);
+        }
+
+        return (id, outcome, new SpeechScan(text, tokens));
+
+        static string ReadText(BinaryReader reader) =>
+            Encoding.UTF8.GetString(reader.ReadBytes(reader.ReadInt32()));
+    }
 
     /// <summary>
     /// Words to say, in <paramref name="voice"/> — or in this host's own voice when that is empty,

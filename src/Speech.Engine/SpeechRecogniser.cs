@@ -25,20 +25,27 @@ namespace TheKrystalShip.Speech.Engine;
 /// holding opinions about either would be a second place to fix them.
 /// </para>
 /// <para>
-/// <b>One pass at a time.</b> A whisper processor is not safe to use from two threads, and four
-/// people in a channel are four streams that can finish talking at the same moment.
+/// <b>One pass at a time, on one of two processors.</b> A whisper processor is not safe to use from
+/// two threads, and the card runs one pass at a time whatever is asked of it. Reads — somebody's
+/// command — use a processor primed with this host's names and sized to the longest command. Scans —
+/// short windows of everyone talking, looked through for words addressed to the host — use a second
+/// processor on the same loaded model, unprimed and sized to the window, and always give way to reads
+/// (<see cref="RecognitionGate"/>). The second processor costs no memory that shows on the card.
 /// </para>
 /// </remarks>
 internal sealed class SpeechRecogniser : IDisposable
 {
     private readonly ILogger _logger;
-    private readonly SemaphoreSlim _one = new(1, 1);
+    private readonly RecognitionGate _gate = new();
     private readonly WhisperFactory? _factory;
     private readonly LaneTally _tally = new();
+    private readonly LaneTally _scanTally = new();
     private readonly string _modelPath;
     private readonly int _audioContextFrames;
+    private readonly int _scanAudioContextFrames;
 
     private WhisperProcessor? _processor;
+    private WhisperProcessor? _scanner;
     private string _vocabulary = string.Empty;
     private bool _disposed;
 
@@ -48,11 +55,13 @@ internal sealed class SpeechRecogniser : IDisposable
         ILogger logger,
         string nativeLibraryPath = "",
         IReadOnlyList<string>? accelerators = null,
-        int audioContextFrames = 0)
+        int audioContextFrames = 0,
+        int scanAudioContextFrames = 0)
     {
         _logger = logger;
         _modelPath = modelPath ?? string.Empty;
         _audioContextFrames = audioContextFrames;
+        _scanAudioContextFrames = scanAudioContextFrames;
 
         if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
         {
@@ -124,6 +133,7 @@ internal sealed class SpeechRecogniser : IDisposable
             var timer = Stopwatch.StartNew();
             _factory = WhisperFactory.FromPath(modelPath);
             _processor = Build(string.Empty);
+            _scanner = _scanAudioContextFrames > 0 ? BuildScanner() : null;
             timer.Stop();
 
             // What whisper SETTLED on, which is not what was asked for on a host whose driver is
@@ -160,10 +170,14 @@ internal sealed class SpeechRecogniser : IDisposable
             _logger.LogError(ex, "Speech: could not load the recognition model at '{Model}'", modelPath);
             _factory = null;
             _processor = null;
+            _scanner = null;
         }
     }
 
     public bool IsAvailable => _processor is not null;
+
+    /// <summary>Whether scans can be answered: a model loaded and a scan window configured.</summary>
+    public bool CanScan => _scanner is not null;
 
     /// <summary>
     /// Which runtime whisper actually loaded on — <c>gpu</c> or <c>cpu</c>.
@@ -181,6 +195,17 @@ internal sealed class SpeechRecogniser : IDisposable
     /// <summary>How recognition has been getting on since this process started.</summary>
     public SpeechLane Reported() => _tally.Reported(
         IsAvailable, Detail, Path.GetFileName(_modelPath), Bytes(_modelPath), Runtime);
+
+    /// <summary>How scanning has been getting on since this process started.</summary>
+    public SpeechLane ReportedScanning() => _scanTally.Reported(
+        CanScan,
+        (IsAvailable, CanScan) switch
+        {
+            (false, _) => Detail,
+            (true, false) => "no scan window configured",
+            _ => $"{Detail}, {_scanAudioContextFrames} frame window",
+        },
+        Path.GetFileName(_modelPath), Bytes(_modelPath), Runtime);
 
     /// <summary>The model file's size, or zero when there is nothing there to measure.</summary>
     private static long Bytes(string path)
@@ -219,7 +244,7 @@ internal sealed class SpeechRecogniser : IDisposable
         {
             if (ifIdle)
             {
-                if (!_one.Wait(0, CancellationToken.None))
+                if (!_gate.TryEnter(yieldToReads: false))
                 {
                     _tally.Finished(SpeechProtocol.Outcome.Busy, 0);
                     return (SpeechProtocol.Outcome.Busy, string.Empty);
@@ -227,7 +252,7 @@ internal sealed class SpeechRecogniser : IDisposable
             }
             else
             {
-                await _one.WaitAsync(ct);
+                await _gate.EnterReadAsync(ct);
             }
         }
         finally
@@ -274,7 +299,85 @@ internal sealed class SpeechRecogniser : IDisposable
         }
         finally
         {
-            _one.Release();
+            _gate.Leave();
+        }
+    }
+
+    /// <summary>
+    /// Looks through a short window of somebody talking — 16 kHz mono signed 16-bit PCM — without
+    /// waiting for the card.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="SpeechProtocol.Outcome.Busy"/> whenever a pass is running or a read is waiting for
+    /// one. The text is rebuilt from the tokens rather than taken from the segment, so a position in it
+    /// is a position in the tokens (<see cref="SpeechScan.StartOf"/>).
+    /// </remarks>
+    public async Task<(SpeechProtocol.Outcome Outcome, SpeechScan Scan)> ScanAsync(
+        byte[] pcm, CancellationToken ct = default)
+    {
+        if (_scanner is null) return (SpeechProtocol.Outcome.Unavailable, SpeechScan.Empty);
+
+        _scanTally.Queued();
+        bool entered;
+        try
+        {
+            entered = _gate.TryEnter(yieldToReads: true);
+        }
+        finally
+        {
+            _scanTally.Dequeued();
+        }
+
+        if (!entered)
+        {
+            _scanTally.Finished(SpeechProtocol.Outcome.Busy, 0);
+            return (SpeechProtocol.Outcome.Busy, SpeechScan.Empty);
+        }
+
+        double seconds = pcm.Length / (16000.0 * 2);
+        var timer = Stopwatch.StartNew();
+        _scanTally.Started();
+        try
+        {
+            using var wav = WavStream(pcm);
+
+            var tokens = new List<SpokenToken>();
+            await foreach (SegmentData segment in _scanner.ProcessAsync(wav, ct))
+            {
+                foreach (WhisperToken token in segment.Tokens ?? [])
+                {
+                    // Whisper's own markers — the start of the text, timestamps, the end — are tokens
+                    // too and are not part of what was said.
+                    if (token.Text is not { Length: > 0 } text
+                        || text.StartsWith("[_", StringComparison.Ordinal)
+                        || text.StartsWith("<|", StringComparison.Ordinal))
+                        continue;
+
+                    // Whisper counts time in hundredths of a second.
+                    tokens.Add(new SpokenToken(text, (int)token.Start * 10, (int)token.End * 10));
+                }
+            }
+
+            timer.Stop();
+            _scanTally.Finished(SpeechProtocol.Outcome.Done, (int)timer.ElapsedMilliseconds, seconds);
+
+            return (SpeechProtocol.Outcome.Done,
+                new SpeechScan(string.Concat(tokens.Select(t => t.Text)), tokens));
+        }
+        catch (OperationCanceledException)
+        {
+            _scanTally.Finished(SpeechProtocol.Outcome.Failed, (int)timer.ElapsedMilliseconds);
+            return (SpeechProtocol.Outcome.Failed, SpeechScan.Empty);
+        }
+        catch (Exception ex)
+        {
+            _scanTally.Finished(SpeechProtocol.Outcome.Failed, (int)timer.ElapsedMilliseconds);
+            _logger.LogWarning(ex, "Speech: could not scan a window");
+            return (SpeechProtocol.Outcome.Failed, SpeechScan.Empty);
+        }
+        finally
+        {
+            _gate.Leave();
         }
     }
 
@@ -323,6 +426,37 @@ internal sealed class SpeechRecogniser : IDisposable
     }
 
     /// <summary>
+    /// The processor scans run on: the same model, sized to a short window and kept from running away.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>The window must be longer than the audio.</b> A clip that fills the encoded window leaves
+    /// whisper no end to see, and decoding repeats itself: measured on a Quadro P2000, three-second
+    /// clips in a three-second window took up to 15 s and came back as the same phrase over and over,
+    /// against a steady quarter of a second in a four-second window.
+    /// </para>
+    /// <para>
+    /// <b>No temperature fallback.</b> When a decode looks poor whisper retries it at a higher
+    /// temperature, and those retries are the multi-second passes; a scan that reads poorly is simply
+    /// read again half a second later with more audio. The single segment, the token cap and no carried
+    /// context bound the rest. Together they cost nothing measurable in a four-second window.
+    /// </para>
+    /// <para>
+    /// <b>Unprimed.</b> A prompt naming the phrase a surface is looking for is how whisper comes to hear
+    /// that phrase in noise, which is the one mistake a scan cannot afford.
+    /// </para>
+    /// </remarks>
+    private WhisperProcessor BuildScanner() => _factory!.CreateBuilder()
+        .WithLanguage("en")
+        .WithAudioContextSize(_scanAudioContextFrames)
+        .WithNoContext()
+        .WithSingleSegment()
+        .WithMaxTokensPerSegment(48)
+        .WithTemperatureInc(0)
+        .WithTokenTimestamps()
+        .Build();
+
+    /// <summary>
     /// Wraps raw PCM in the WAV header whisper expects.
     /// </summary>
     /// <remarks>
@@ -364,7 +498,8 @@ internal sealed class SpeechRecogniser : IDisposable
         _disposed = true;
 
         _processor?.Dispose();
+        _scanner?.Dispose();
         _factory?.Dispose();
-        _one.Dispose();
+        _gate.Dispose();
     }
 }

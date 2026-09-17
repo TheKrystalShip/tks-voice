@@ -89,6 +89,17 @@ public sealed record SpeechStatus
     /// <summary>Recognition — audio in, words out.</summary>
     public SpeechLane Hearing { get; init; } = new();
 
+    /// <summary>
+    /// Scanning — short windows of people talking, looked through for words addressed to a surface.
+    /// </summary>
+    /// <remarks>
+    /// The same model as <see cref="Hearing"/> on its own processor, sharing the card with it and
+    /// always giving way: <see cref="SpeechLane.Rejected"/> here is scans turned away because a read
+    /// was running or waiting, which is the lane doing its job rather than failing. Unavailable on a
+    /// daemon configured without one, and absent from the report of a daemon that has none at all.
+    /// </remarks>
+    public SpeechLane Scanning { get; init; } = new();
+
     /// <summary>Synthesis — words in, audio out.</summary>
     public SpeechLane Speaking { get; init; } = new();
 
@@ -123,6 +134,7 @@ public sealed record SpeechStatus
         Write(text, "voice.installed", InstalledVoices);
 
         Hearing.Write(text, "hear");
+        Scanning.Write(text, "scan");
         Speaking.Write(text, "speak");
 
         return text.ToString();
@@ -133,6 +145,7 @@ public sealed record SpeechStatus
     {
         var surfaces = new List<string>();
         var hearing = new SpeechLane.Builder();
+        var scanning = new SpeechLane.Builder();
         var speaking = new SpeechLane.Builder();
         var status = new SpeechStatus();
 
@@ -147,6 +160,12 @@ public sealed record SpeechStatus
             if (key.StartsWith("hear.", StringComparison.Ordinal))
             {
                 hearing.Take(key[5..], value);
+                continue;
+            }
+
+            if (key.StartsWith("scan.", StringComparison.Ordinal))
+            {
+                scanning.Take(key[5..], value);
                 continue;
             }
 
@@ -176,6 +195,7 @@ public sealed record SpeechStatus
         {
             Surfaces = surfaces,
             Hearing = hearing.Built(),
+            Scanning = scanning.Built(),
             Speaking = speaking.Built(),
         };
     }
@@ -224,7 +244,7 @@ public sealed record SpeechStatus
 }
 
 /// <summary>
-/// One half of the engine — hearing or speaking — and how it has been getting on.
+/// One lane of the engine — hearing, scanning or speaking — and how it has been getting on.
 /// </summary>
 /// <remarks>
 /// <para>
