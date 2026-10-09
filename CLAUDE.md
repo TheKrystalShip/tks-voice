@@ -101,9 +101,10 @@ Deploy, like every project on the template (`../scripts/deploy-template/README.m
 - **The models load on demand, never at startup.** Starting is cheap, so systemd can activate this for
   a question as small as `--voices`. What loads them is `Wake` (a surface saying speech is about to be
   wanted) or the first real request.
-- **The host owns the voice, not the surface.** `Speech:Voice` is the voice every surface speaks in,
-  and surfaces are expected to send an empty voice name. That is what makes one person's assistant
-  sound the same in Discord as in a browser without two settings being kept in step. `SpeakAs` changes
+- **The host owns the default voice.** `Speech:Voice` is what a sentence sent with an empty voice name
+  is spoken in. A client that names a voice gets it for that sentence: the assistant harness names its
+  plugin's voice where the plugin's profile sets one, so one assistant sounds the same in Discord as in
+  a browser, and two products' assistants can sound different on one daemon. `SpeakAs` changes
   it for **everyone** until the daemon restarts; the durable value is the daemon's own configuration
   and nothing here writes it back.
 - **Never call `KokoroVoiceManager`.** Its accessors bulk-load the whole `voices/` tree the first

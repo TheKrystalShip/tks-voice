@@ -25,8 +25,9 @@
     // that returns the 1.6GB and the gigabyte of video memory the models cost — unloading inside a
     // running process does not, because the CUDA runtime behind them is resident for the life of the
     // process. Nothing is lost by exiting: systemd holds the socket, and the next request starts this
-    // again at the cost of a few seconds' loading.
-    "IdleMinutes": 0,
+    // again at the cost of a few seconds' loading, which the assistant harness hides by waking the
+    // daemon when speech is about to be wanted.
+    "IdleMinutes": 5,
 
     // Must match ListenStream in tks-speech.socket. systemd binds that path and hands the listening
     // socket over, so this is only consulted when the daemon is started by hand.
