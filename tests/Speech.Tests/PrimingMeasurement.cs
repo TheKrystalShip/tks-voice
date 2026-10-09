@@ -33,9 +33,9 @@ namespace Speech.Tests;
 /// </remarks>
 public class PrimingMeasurement(ITestOutputHelper output)
 {
-    private const string ModelPath = "/var/lib/kgsm-speech/models/ggml-small.en.bin";
-    private const string SpeechPath = "/var/lib/kgsm-speech/models/kokoro.onnx";
-    private const string VoicePath = "/opt/kgsm-speech/voices";
+    private const string ModelPath = "/var/lib/tks-speech/models/ggml-small.en.bin";
+    private const string SpeechPath = "/var/lib/tks-speech/models/kokoro.onnx";
+    private const string VoicePath = "/opt/tks-speech/voices";
 
     private static readonly string[] Triggers = ["hey assistant"];
 

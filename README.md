@@ -41,7 +41,6 @@ whole access boundary.
 | `/etc/tks-speech/tks-speech.env` | Operator overrides in `Speech__Key` form. Seeded once, never overwritten. |
 
 `deploy/fetch-models.sh` is the single declaration of the model files: names, URLs and digests. It
-adopts copies another speech daemon on the host already holds before it downloads anything, and it
 is also the packaged `tks-speech-fetch-models` repair tool.
 
 ## It belongs to no product

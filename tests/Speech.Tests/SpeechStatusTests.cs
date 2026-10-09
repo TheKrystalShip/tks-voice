@@ -54,7 +54,7 @@ public class SpeechStatusTests
             Speaking = new SpeechLane
             {
                 Available = false,
-                Detail = "no model at '/var/lib/kgsm-speech/models/kokoro.onnx'",
+                Detail = "no model at '/var/lib/tks-speech/models/kokoro.onnx'",
                 Model = "kokoro.onnx",
                 Runtime = "cpu",
                 Characters = 4096,

@@ -32,7 +32,7 @@ dotnet publish src/Daemon/tks-speech.csproj -c Release -r linux-x64 -o artifacts
 Deploy, like every project on the template (`../scripts/deploy-template/README.md`):
 
 ```bash
-./deploy/setup.sh     # ONCE per host. Asks for sudo. Fetches the two models (813MB) or adopts existing copies.
+./deploy/setup.sh     # ONCE per host. Asks for sudo. Fetches the two models (813MB).
 ./deploy/deploy.sh    # every deploy. NO sudo, NO prompts.
 ```
 
@@ -132,10 +132,8 @@ Deploy, like every project on the template (`../scripts/deploy-template/README.m
   configuration and answers. `systemctl is-active` on an on-demand unit proves none of that.
 - **The models live in `/var/lib/tks-speech/models`** (the unit's `StateDirectory`), outside the
   install prefix because `deploy.sh` syncs that prefix with `rsync --delete`. What they are — names,
-  URLs, digests — is declared once in **`deploy/fetch-models.sh`**. It adopts the same files from
-  `/var/lib/kgsm-speech/models`, then `/var/lib/kgsm-bot/models`, when a host holds them there — by
-  hard link on one filesystem, by copy across two, verified against the digest either way — before it
-  downloads anything. `setup.sh` runs it; a node gets the same bytes from the `tks-speech-models`
+  URLs, digests — is declared once in **`deploy/fetch-models.sh`**, which verifies each file against
+  its digest and downloads what is missing or wrong. `setup.sh` runs it; a node gets the same bytes from the `tks-speech-models`
   package and keeps the script as `/usr/bin/tks-speech-fetch-models` to verify, repair or relocate
   them. Never write a second copy of a digest — `packaging/models/PKGBUILD` reads its URLs and sums
   back out of that script instead of restating them.

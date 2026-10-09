@@ -26,7 +26,7 @@
 # is packaging/models/, with its own version.
 
 pkgname=tks-speech
-pkgver=1.0.0
+pkgver=1.0.1
 pkgrel=1
 pkgdesc="TheKrystalShip speech service — recognition and synthesis for the assistant harness and every other surface"
 arch=('x86_64')
@@ -48,8 +48,7 @@ options=('!debug' '!strip')
 # that can neither hear nor speak is not a degraded speech service, it is no speech service.
 #
 # curl and coreutils are tks-speech-fetch-models' rather than the daemon's — it verifies and repairs
-# what is in the model directory, adopts a copy another speech daemon left behind, and fetches into a
-# MODEL_DIR somewhere else, which is what a host keeping the models on other storage uses.
+# what is in the model directory and fetches into a MODEL_DIR somewhere else, which is what a host keeping the models on other storage uses.
 #
 # kgsm-base carries the kgsm account this unit runs as and whose group owns the socket, plus the
 # preset policy deciding whether this runs here.
