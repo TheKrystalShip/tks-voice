@@ -243,7 +243,7 @@ public sealed class SpeechSynthesiser : ISynthesiser
     /// a dictionary lookup.
     /// </remarks>
     public async Task<(SpeechProtocol.Outcome Outcome, byte[] Audio)> SayAsync(
-        string text, string voiceName, CancellationToken ct = default)
+        string text, string? voiceName, CancellationToken ct = default)
     {
         if (_synth is null || string.IsNullOrWhiteSpace(text))
             return (SpeechProtocol.Outcome.Unavailable, []);
@@ -310,7 +310,7 @@ public sealed class SpeechSynthesiser : ISynthesiser
     /// <summary>
     /// One voice, read from disk the first time it is asked for. Null when this host does not have it.
     /// </summary>
-    private KokoroVoice? Read(string name)
+    private KokoroVoice? Read(string? name)
     {
         string wanted = (name ?? string.Empty).Trim();
         if (wanted.Length == 0) return null;

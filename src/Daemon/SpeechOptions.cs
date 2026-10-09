@@ -1,0 +1,97 @@
+using TheKrystalShip.Speech.Engine;
+
+namespace TheKrystalShip.Speech.Daemon;
+
+/// <summary>
+/// This host's speech configuration — the models, the card, and the voice it answers in.
+/// </summary>
+/// <remarks>
+/// <b>The voice belongs here, not to a surface.</b> Every surface that speaks asks this daemon, and
+/// none of them names a voice unless it deliberately wants a different one — so a person hears the
+/// same assistant in Discord as in a browser, and changing that is one setting in one place.
+/// </remarks>
+internal sealed class SpeechOptions
+{
+    public const string Section = "Speech";
+
+    /// <summary>
+    /// The whisper model used to recognise speech.
+    /// </summary>
+    /// <remarks>
+    /// Outside the install prefix, because the deploy syncs that prefix with <c>rsync --delete</c> and
+    /// a 488MB download is not something to re-fetch on every deploy.
+    /// </remarks>
+    public string ModelPath { get; set; } = "/var/lib/tks-speech/models/ggml-small.en.bin";
+
+    /// <summary>
+    /// Whether to recognise speech on the graphics card. Around forty times faster than the
+    /// processor; a host without a usable card falls back on its own.
+    /// </summary>
+    public bool UseGpu { get; set; } = true;
+
+    /// <summary>The Kokoro model used to synthesise speech.</summary>
+    public string SpeechModelPath { get; set; } = "/var/lib/tks-speech/models/kokoro.onnx";
+
+    /// <summary>
+    /// Whether to synthesise speech on the graphics card. Around eight times faster than the
+    /// processor and worth roughly 700MB of video memory; a host without a usable card falls back on
+    /// its own.
+    /// </summary>
+    public bool SpeakUseGpu { get; set; } = true;
+
+    /// <summary>
+    /// Which of Kokoro's voices this host speaks in. The first two letters are the accent and the
+    /// speaker: <c>a</c> American or <c>b</c> British, then <c>f</c> or <c>m</c>. Anything Kokoro can
+    /// load works; <see cref="SpeechVoices.Preferred"/> is the set worth choosing from, best-first
+    /// within each accent, ordered by how much speech each voice was trained on.
+    /// </summary>
+    public string Voice { get; set; } = "af_heart";
+
+    /// <summary>
+    /// How fast this host speaks, as a percentage of the voice's natural pace.
+    /// </summary>
+    /// <remarks>
+    /// A percentage rather than Kokoro's own multiplier: 100 is the pace the voice was trained at,
+    /// and the engine clamps it to <see cref="SpeechEngineOptions.SlowestRate"/> through
+    /// <see cref="SpeechEngineOptions.FastestRate"/>. It belongs to the host for the same reason the
+    /// voice does — one setting changes how every surface sounds. Rate does not change what synthesis
+    /// costs: the work is per character, and a faster reading is the same characters in less audio.
+    /// </remarks>
+    public int SpeechRate { get; set; } = 100;
+
+    /// <summary>
+    /// How long to stay loaded with nothing to say. Zero stays.
+    /// </summary>
+    /// <remarks>
+    /// Ending is the only way to give the memory back: the models cost about 1.6GB and a gigabyte of
+    /// video memory, and neither is released by unloading a model inside a running process. Nothing
+    /// is lost by exiting — systemd holds the socket, so the next request starts the daemon again and
+    /// a surface reconnects without noticing. What it costs is the few seconds of loading, paid by
+    /// whoever speaks next.
+    /// </remarks>
+    public int IdleMinutes { get; set; }
+
+    /// <summary>
+    /// The socket surfaces reach this daemon on.
+    /// </summary>
+    /// <remarks>
+    /// Must match the <c>ListenStream=</c> in <c>tks-speech.socket</c>: systemd binds that path and
+    /// hands the listening socket over, so this value is only consulted when the daemon is started by
+    /// hand.
+    /// </remarks>
+    public string SocketPath { get; set; } = "/run/tks-speech/speech.sock";
+
+    /// <summary>This host's settings as the engine reads them.</summary>
+    public SpeechEngineOptions ForEngine() => new()
+    {
+        ModelPath = ModelPath,
+        UseGpu = UseGpu,
+        SpeechModelPath = SpeechModelPath,
+        SpeakUseGpu = SpeakUseGpu,
+
+        Voice = Voice,
+        SpeechRate = SpeechRate,
+        IdleMinutes = IdleMinutes,
+        SocketPath = SocketPath,
+    };
+}

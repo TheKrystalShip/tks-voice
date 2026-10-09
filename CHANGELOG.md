@@ -4,6 +4,39 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+A bracketed heading is the library release line, tagged `v<version>`. The daemon (`daemon-v`) and the
+models package (`models-v`) are released on their own tags, and a heading prefixed with the package
+name belongs to that clock.
+
+## Daemon 1.0.0 and Models 1.0.0 - 2026-10-09
+
+### Added
+
+- `tks-speech`, the speech daemon, in `src/Daemon`: the engine and Kokoro behind a unix socket at
+  `/run/tks-speech/speech.sock`, socket-activated by systemd, models loaded on demand and unloaded
+  after `Speech:IdleMinutes` without a request. Settings are `tks-speech.settings.json` overridden by
+  `Speech__Key` environment variables; the engine's health reports are written to the log through
+  `AddSystemdConsole`. Published framework-dependent and single-file with only the whisper natives
+  the target RID can load.
+- `deploy/` on the deploy template: `setup.sh` once per host, `deploy.sh` with no sudo, the socket and
+  service units, a scoped polkit grant and the env template. `deploy.sh` stops the service, syncs and
+  re-activates the socket, then proves the daemon with `tks-speech --voices`; it never starts the
+  service itself.
+- `deploy/fetch-models.sh`, the single declaration of the whisper and kokoro files (names, URLs,
+  digests). Before downloading it adopts existing copies from `/var/lib/kgsm-speech/models` and then
+  `/var/lib/kgsm-bot/models`, hard-linked on one filesystem and copied across two, verified against
+  the digest either way.
+- `packaging/daemon` (`tks-speech`) and `packaging/models` (`tks-speech-models`, 1.0.0), signed and
+  released by tags `daemon-v1.0.0` and `models-v1.0.0`.
+- `Daemon.Tests`: the settings file, the bound settings type, the env template and the units agree
+  with one another.
+
+### Fixed
+
+- `SpeechSynthesiser.SayAsync` takes `string? voiceName`, matching `ISynthesiser`, and the
+  `SpeechEngineOptions.SpeechModelPath` summary no longer cites a setting that does not exist. The
+  solution builds with no warnings.
+
 ## [2.7.0] - 2026-09-17
 
 ### Added

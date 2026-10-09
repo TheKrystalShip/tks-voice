@@ -1,0 +1,43 @@
+# The service is socket-activated: the SOCKET is the unit to enable, and an inactive .service is the
+# resting state. It wakes on the first connection and exits again after Speech__IdleMinutes, which is
+# the only thing that returns the ~1.6GB and ~1.1GB of video memory the models cost.
+#
+# post_install only: an administrator's enable or disable survives every later version.
+
+post_install() {
+    systemctl preset tks-speech.socket tks-speech.service >/dev/null 2>&1 || true
+
+    cat <<'MSG'
+
+  The speech service is installed. The models arrived with it in tks-speech-models and sit in
+  /var/lib/tks-speech/models, where they survive every upgrade.
+
+  Enable the socket, not the service:   systemctl enable --now tks-speech.socket
+
+  Check it with:  tks-speech --voices     (activates the daemon; loads no model)
+
+  Run that as root or as a member of the kgsm group — the socket is 0660 kgsm:kgsm, and those
+  permissions are this daemon's whole access boundary.
+
+  An inactive tks-speech.service is this daemon working correctly. Optional overrides live in
+  /etc/tks-speech/tks-speech.env; without a usable GPU both recognition and synthesis fall back to
+  the processor rather than refusing.
+
+  tks-speech-fetch-models is the repair and relocation tool: it verifies the models, replaces one
+  that does not match its digest, and fetches into a MODEL_DIR of your choosing for a host that
+  keeps 813MB somewhere other than /var/lib.
+
+MSG
+}
+
+post_upgrade() {
+    cat <<'MSG'
+
+  The daemon holds the old binary until it exits. Restart it to run the new build:
+
+    systemctl stop tks-speech.socket tks-speech.service && systemctl start tks-speech.socket
+
+  If pacman wrote a .pacnew beside /etc/tks-speech/tks-speech.env, merge it.
+
+MSG
+}

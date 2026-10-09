@@ -105,7 +105,7 @@ public sealed class SpeechEngineOptions
     public string NativeLibraryPath { get; set; } = string.Empty;
 
     /// <summary>
-    /// The Kokoro model used to synthesise speech. Ignored when <see cref="Synthesis"/> is off.
+    /// The Kokoro model used to synthesise speech. Ignored when the host registers no synthesiser.
     /// </summary>
     public string SpeechModelPath { get; set; } = string.Empty;
 
