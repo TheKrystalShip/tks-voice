@@ -67,9 +67,9 @@ internal sealed class SpeechOptions
     /// video memory, and neither is released by unloading a model inside a running process. Nothing
     /// is lost by exiting — systemd holds the socket, so the next request starts the daemon again and
     /// a surface reconnects without noticing. What it costs is the few seconds of loading, paid by
-    /// whoever speaks next.
+    /// whoever speaks next, and the assistant harness wakes the daemon ahead of need to hide it.
     /// </remarks>
-    public int IdleMinutes { get; set; }
+    public int IdleMinutes { get; set; } = 5;
 
     /// <summary>
     /// The socket surfaces reach this daemon on.

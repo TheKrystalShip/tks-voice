@@ -15,6 +15,11 @@ name belongs to that clock.
 - `deploy/fetch-models.sh` verifies the model directory and downloads what is missing or wrong; it
   takes no copy from another directory, and `ADOPT_FROM_DIRS` is not a knob.
 
+### Fixed
+
+- `Speech:IdleMinutes` defaults to 5 in the bound settings type as well as in the settings file, so a
+  daemon started without the file unloads when idle too.
+
 ## Daemon 1.0.0 and Models 1.0.0 - 2026-10-09
 
 ### Added
