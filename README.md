@@ -43,6 +43,62 @@ whole access boundary.
 `deploy/fetch-models.sh` is the single declaration of the model files: names, URLs and digests. It
 is also the packaged `tks-speech-fetch-models` repair tool.
 
+## Why the daemon is a separate process
+
+The models cost about 1.6GB of host memory and 1.1GB of video memory, and neither comes back by unloading
+a model inside a running process: whisper's `Dispose` returned 9MB of 383MB and kokoro's 331MB of 1319MB,
+after an aggressive compacting GC and `malloc_trim`. The VRAM does return; the host memory does not, since
+the CUDA runtime behind the models stays resident for the life of whatever loaded it, and 919MB of kokoro's
+cost appears on the first sentence synthesised, when cuDNN pages in its kernel libraries. Ending a process
+releases everything, so the models live where a process can end without taking a bot or a web API with it,
+and `Speech:IdleMinutes` is the only lever.
+
+## The libraries
+
+- **`SpokenSentences`** cuts a reply into sentences for every surface. It takes a reply arriving token by
+  token and hands back what is worth speaking, so the first sentence plays while the model writes the
+  third; `Whole` applies the same rules to a finished reply. A sentence ends at terminal punctuation
+  followed by whitespace (`kgsm.sh`, `1.2.3` and `ggml-small.en.bin` are full of dots). A fenced block is
+  dropped, an unclosed one swallows the rest of the answer, and a fence marker counts only at the true start
+  of a line. Every character is consumed exactly once: fence state carries across deltas, and a caller that
+  never enumerates a lazy sequence would consume nothing.
+- **`SpokenVocabulary`** is the prior context the recogniser is primed with. `Compose` builds the text
+  within a character budget and `IsEchoOf` catches whisper handing the context back as though somebody had
+  said it. A surface owns where the names come from and how often it re-reads them, not how they are
+  written down.
+- **`SpeechStatus`** is everything the daemon can say about itself, measured: the runtime each half loaded
+  on, the voice being spoken beside the configured one, when the models unload, the attached processes and
+  per-lane tallies of what has been heard and said. It never carries a transcript or the spoken text.
+- **`LaneTally`** (in `Speech.Engine`) holds each half's counters for the life of the process, durations as
+  a fixed ring of the most recent passes, because a mean over an hour describes a machine nobody is waiting
+  on.
+- **The host owns the default voice.** `Speech:Voice` is what a sentence with an empty voice name is spoken
+  in; a client that names a voice gets it for that sentence. `SpeakAs` changes it for everyone until the
+  daemon restarts, and nothing writes it back to configuration.
+
+## Deploy specifics
+
+- **The `.socket` is what is enabled,** not the `.service`; an inactive service is the resting state.
+- **`deploy.sh` never starts the service.** It stops it (releasing the binary and the models), syncs,
+  re-activates the socket and then connects: the health probe is `tks-speech --voices`, which proves the
+  socket is bound, that connecting activates the daemon, and that the daemon reads its configuration and
+  answers.
+- **The models live in `/var/lib/tks-speech/models`** (the unit's `StateDirectory`), outside the install
+  prefix because `deploy.sh` syncs that prefix with `rsync --delete`. `deploy/fetch-models.sh` verifies each
+  file against its digest and downloads what is missing or wrong; a node gets the same bytes from the
+  `tks-speech-models` package and keeps the script as `/usr/bin/tks-speech-fetch-models`.
+- **A publish carries only the natives this RID can load.** `Whisper.net.Runtime` emits every architecture
+  regardless of `-r`; the `DropForeignWhisperNatives` target keeps `runtimes/<rid>` and
+  `runtimes/cuda/<rid>`. The csproj also carries KokoroSharp's `voices/` into the publish tree and drops the
+  Windows ONNX natives, which the Linux resolver would otherwise find first and fail on.
+- **The packaged binary is not stripped** (`options=('!strip')`): a single-file publish appends its managed
+  assemblies to the apphost ELF, and `strip` drops them.
+- **Two packages, two PKGBUILD directories.** `packaging/daemon/` is `tks-speech`; `packaging/models/` is
+  `tks-speech-models`, which the daemon hard-depends on; a split package would share one `pkgver` and the
+  weights move on their own clock. `.github/workflows/release.yml` builds each on its tag prefix
+  (`daemon-v*`, `models-v*`); the `v*` line is the NuGet libraries and builds no package.
+  `../kgsm-meta/ci/aggregate.sh` folds both packages into the fleet's pacman repository.
+
 ## It belongs to no product
 
 A game-server manager wants a voice for the same reasons a film room does, and the socket in

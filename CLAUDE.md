@@ -1,24 +1,11 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
-
-`tks-speech` is the organization's speech repository: the wire contract and client every surface
-consumes, the engine behind the socket, and `tks-speech`, the daemon that holds whisper and kokoro and
-serves recognition and synthesis to every surface on a host over a unix socket. Its client on a host
-running the assistant is the assistant harness. The workspace rules are in `../CLAUDE.md`; this
-repository is its own git repo.
-
-## Why the daemon is a separate process
-
-**Measured, not assumed.** The models cost about **1.6GB of host memory and 1.1GB of video memory**,
-and **neither is released by unloading a model inside a running process**: whisper's `Dispose`
-returned 9MB of 383MB, kokoro's returned 331MB of 1319MB, after an aggressive compacting GC and
-`malloc_trim`. The VRAM does come back. The host memory does not — the CUDA runtime behind the models
-is resident for the life of whatever loaded it, and **919MB of kokoro's cost appears on the first
-sentence synthesised**, when cuDNN pages in its kernel libraries.
-
-Ending a process releases everything. So the models live somewhere that can end without taking a
-Discord bot or a web API with it, and `Speech:IdleMinutes` is the only lever there is.
+`tks-speech` is the organization's speech repository: the wire contract and client every surface consumes,
+the engine behind the socket, and `tks-speech`, the daemon that holds whisper and kokoro and serves
+recognition and synthesis over a unix socket. It belongs to no product. Canon:
+`../kgsm-docs/components/tks-speech.md` and `../kgsm-docs/systems/assistant/speech.md`; this repo's
+`README.md` holds the pieces, the daemon on a host, the library internals and the deploy specifics. The
+workspace rules in `../CLAUDE.md` bind this repo, which is its own git repo.
 
 ## Commands
 
@@ -27,147 +14,60 @@ dotnet build tks-speech.slnx -c Release          # expect 0 warnings
 dotnet test  tks-speech.slnx -c Release          # hermetic; no models, no card, no socket
 dotnet publish src/Daemon/tks-speech.csproj -c Release -r linux-x64 -o artifacts/publish
 /opt/tks-speech/tks-speech --voices              # what this host can say (activates the daemon; loads no model)
-```
 
-Deploy, like every project on the template (`../scripts/deploy-template/README.md`):
-
-```bash
-./deploy/setup.sh     # ONCE per host. Asks for sudo. Fetches the two models (813MB).
+./deploy/setup.sh     # ONCE per host. Asks for sudo. Fetches the two models.
 ./deploy/deploy.sh    # every deploy. NO sudo, NO prompts.
 ```
 
-## The shape
+## Layout
 
-- **`src/Speech`** — `TheKrystalShip.Speech`: the wire protocol, the client, and `SpokenSentences`.
-  Every surface that speaks consumes the same one, so a contract break is a compile break rather than
-  a socket that goes quiet. AOT-safe (hand-rolled framing, no serializer, no reflection). It belongs
-  to no product: the daemon on the other end of the socket is not known to the client, so **the socket
-  path is the caller's to supply**.
-  - **`SpokenSentences` is where a reply is cut into sentences, for everybody.** It takes a reply
-    arriving token by token and hands back what is worth speaking, so the first sentence plays while
-    the model is still writing the third; `Whole` applies the same rules to a reply that is already
-    complete. It is here rather than in each surface because where a reply is cut decides what a
-    listener hears and when, and two surfaces answering that separately answer it differently within
-    a release. Pure string work — no dependency, no protocol.
-  - **Every character is consumed exactly once**, which is why `Take` returns a finished list and
-    not a lazy sequence. Fence state carries across deltas, so re-reading text already seen toggles it
-    twice and starts reading the code aloud — and a caller that never enumerates an iterator consumes
-    nothing at all, losing the reply with nothing to say so.
-  - **`SpokenVocabulary` is the prior context the recogniser is primed with.** A recogniser knows
-    English, not that a server here is called `Ketchup`; naming the host's servers as though they were
-    the transcript of a moment ago shifts the spelling it picks. `Compose` builds that text within a
-    character budget, and `IsEchoOf` catches the failure priming introduces — whisper handing the
-    context back as though somebody had said it. A surface owns where the names come from and how
-    often it re-reads them; it does not own how they are written down.
-  - **A sentence ends at terminal punctuation *followed by whitespace*.** `kgsm.sh`, `1.2.3` and
-    `ggml-small.en.bin` are full of dots; cutting at one says half a sentence and pays a synthesis
-    request for it. A **fenced block is dropped**, an unclosed one swallows the rest of the answer,
-    and a fence marker counts **only at the true start of a line** — a sentence ending mid-line leaves
-    the rest of it in a fresh buffer, and reading that as a line start takes "Done. \`\`\`yaml" for a
-    fence and silences everything after it.
-  - **`SpeechStatus` is everything the daemon can say about itself**, measured: which runtime each
-    half actually loaded on, the voice being spoken in beside the configured one, when the models
-    unload, which processes are attached, and per-lane tallies of what has been heard and said.
-    Written as `key=value` lines rather than fixed offsets like the rest of the protocol — this one
-    grows, and a reader that skips a key it does not know keeps working against a newer daemon.
-    Never a transcript and never the spoken text: what somebody says into a microphone belongs to
-    the surface that asked for it.
-- **`src/Speech.Engine`** — `TheKrystalShip.Speech.Engine`: the socket server, `SpeechRecogniser`
-  (whisper) and `LaneTally`, which holds each half's counters for the life of the process — the
-  durations as a fixed ring of the most recent passes, because a mean over an hour describes a
-  machine nobody is waiting on. It carries no configuration vocabulary: a host maps its own settings
-  onto `SpeechEngineOptions`.
-- **`src/Speech.Engine.Kokoro`** — `TheKrystalShip.Speech.Engine.Kokoro`: the synthesiser. Registering
-  `KokoroSynthesis` with the server is how a host turns speaking on.
-- **`src/Daemon`** — `tks-speech`, the binary: `Program.cs` reads `tks-speech.settings.json` and the
-  environment, adopts the socket systemd passes as fd 3 (or binds its own when started by hand) and
-  runs the engine with Kokoro registered. `SpeechOptions` is the host's settings; `TksSpeechHealth`
-  writes what the engine reports about degradation to the log.
+- `src/Speech`: `TheKrystalShip.Speech`, the wire protocol, the client, `SpokenSentences`,
+  `SpokenVocabulary` and `SpeechStatus`. AOT-safe: hand-rolled framing, no serializer, no reflection. The
+  socket path is the caller's to supply.
+- `src/Speech.Engine`: the socket server, `SpeechRecogniser` (whisper) and `LaneTally`. It carries no
+  configuration vocabulary; a host maps its own settings onto `SpeechEngineOptions`.
+- `src/Speech.Engine.Kokoro`: the synthesiser. Registering `KokoroSynthesis` turns speaking on.
+- `src/Daemon`: the `tks-speech` binary. `SpeechOptions` is the host's settings.
 
-## Invariants
+## Rules for editing this code
 
-- **The daemon holds no per-client state.** The names to expect travel with each utterance; the voice
-  travels with each sentence, or is omitted to mean "this host's voice". A client that reconnects
-  after an idle-exit is answered exactly as one that never left — which is what makes the idle-exit
-  invisible and the client's reconnect logic trivial.
-- **Asking for a status is the one message that does not count as being asked.** Everything else on
-  this wire is somebody using the daemon and pushes the idle deadline out; a panel watching it is not,
-  and counting it would hold the models resident for as long as anybody had the page open. Connecting
-  still starts the daemon — that is systemd's socket doing its job.
-- **What loaded is reported, not what was asked for.** Whisper takes the first runtime that
-  initialises and Kokoro falls back when cuDNN is absent, so a host that asked for the card and did
-  not get it recognises forty times slower and synthesises eight times slower. Both halves carry the
-  runtime they actually opened on, and `unknown` stays `unknown`.
-- **The models load on demand, never at startup.** Starting is cheap, so systemd can activate this for
-  a question as small as `--voices`. What loads them is `Wake` (a surface saying speech is about to be
-  wanted) or the first real request.
-- **The host owns the default voice.** `Speech:Voice` is what a sentence sent with an empty voice name
-  is spoken in. A client that names a voice gets it for that sentence: the assistant harness names its
-  plugin's voice where the plugin's profile sets one, so one assistant sounds the same in Discord as in
-  a browser, and two products' assistants can sound different on one daemon. `SpeakAs` changes
-  it for **everyone** until the daemon restarts; the durable value is the daemon's own configuration
-  and nothing here writes it back.
-- **Never call `KokoroVoiceManager`.** Its accessors bulk-load the whole `voices/` tree the first
-  time they are asked for anything — **157 `.npy` arrays**, every other language included, measured at
-  61MB of resident float32 to speak in one voice, on the LOH and never compacted.
-  `KokoroVoice.FromPath` reads exactly one (~0.5MB). `InstalledVoices` lists the **directory** and
-  loads nothing.
-- **Audio is 16-bit signed little-endian PCM, mono, in both directions**: 16kHz in (whisper's native
-  input), 24kHz out (as Kokoro produces it). Converting to what a surface plays — 48kHz stereo for a
-  Discord connection — happens on that surface's side, because doing it here would put four times as
-  many bytes on the wire.
-- **Speech is always an enhancement.** Every client call answers with an absence rather than an
-  exception when there is no daemon, no model or no card. A host without this installed is the
-  ordinary case, and a surface that treats it as a failure is one that breaks when an optional
-  service is missing.
-- **The socket's permissions are the whole access boundary.** There is no authentication and there
-  should not be: every client is another service on this host running as the same account.
+- **The daemon holds no per-client state.** Names to expect travel with each utterance and the voice with
+  each sentence, so a reconnect after an idle-exit is invisible.
+- **Asking for a status does not count as being asked.** Everything else pushes the idle deadline out; a
+  panel watching must not hold the models resident.
+- **Report what loaded, not what was asked for,** and `unknown` stays `unknown`.
+- **The models load on demand, never at startup:** on `Wake` or the first real request.
+- **Never call `KokoroVoiceManager`.** Its accessors bulk-load the whole `voices/` tree (157 arrays,
+  measured 61MB resident to speak in one voice). `KokoroVoice.FromPath` reads one; `InstalledVoices` lists
+  the directory and loads nothing.
+- **Audio is 16-bit signed little-endian PCM, mono:** 16kHz in, 24kHz out. Conversion to what a surface
+  plays happens on that surface.
+- **Speech is always an enhancement:** every client call answers with an absence, never an exception, when
+  there is no daemon, no model or no card.
+- **`SpokenSentences` consumes every character exactly once,** so `Take` returns a finished list rather
+  than a lazy sequence, and fence state carries across deltas. It is the one place a reply is cut; no
+  surface writes its own.
+- **`SpeechStatus` is `key=value` lines,** so a reader that skips a key it does not know keeps working
+  against a newer daemon. It never carries a transcript or the spoken text.
+- **One declaration of the model digests:** `deploy/fetch-models.sh`. `packaging/models/PKGBUILD` reads
+  its URLs and sums back out of it; never write a second copy.
+- **The release workflow is generated:** edit `../scripts/ci-template/` and re-run `vendor-ci.sh`, never
+  the copy here. The packaged binary is not stripped (`options=('!strip')`).
 
-## Deploy specifics
+## Read before changing
 
-- **The `.socket` is what is enabled**, not the `.service`. An inactive service is the resting state.
-- **`deploy.sh` never starts the service.** It stops it (releasing the binary and the models), syncs,
-  re-activates the socket, and then *connects* — the health probe is `tks-speech --voices`, which
-  proves the socket is bound, that connecting activates the daemon, and that the daemon reads its
-  configuration and answers. `systemctl is-active` on an on-demand unit proves none of that.
-- **The models live in `/var/lib/tks-speech/models`** (the unit's `StateDirectory`), outside the
-  install prefix because `deploy.sh` syncs that prefix with `rsync --delete`. What they are — names,
-  URLs, digests — is declared once in **`deploy/fetch-models.sh`**, which verifies each file against
-  its digest and downloads what is missing or wrong. `setup.sh` runs it; a node gets the same bytes from the `tks-speech-models`
-  package and keeps the script as `/usr/bin/tks-speech-fetch-models` to verify, repair or relocate
-  them. Never write a second copy of a digest — `packaging/models/PKGBUILD` reads its URLs and sums
-  back out of that script instead of restating them.
-- **A publish carries only the natives this RID can load.** `Whisper.net.Runtime` emits every
-  architecture it builds for regardless of `-r`; the `DropForeignWhisperNatives` target keeps
-  `runtimes/<rid>` and `runtimes/cuda/<rid>` and drops the rest. Whisper probes both of those and
-  prefers the CUDA one, so nothing it can reach is missing. The csproj also carries KokoroSharp's
-  `voices/` into the publish tree (its own targets stop at the build output) and drops the Windows
-  ONNX natives, which the Linux resolver would otherwise find first and fail on.
-- **The packaged binary is not stripped** (`options=('!strip')`). A single-file publish appends its
-  managed assemblies to the apphost ELF, and `strip` drops them.
-- **Two packages, two PKGBUILD directories.** `packaging/daemon/` is `tks-speech`;
-  `packaging/models/` is `tks-speech-models`, the 813MB the daemon hard-depends on — a separate
-  directory rather than a split package because a split shares one `pkgver` and these weights move
-  on their own clock. `.github/workflows/release.yml` builds each on its tag prefix (`daemon-v*`,
-  `models-v*`); the `v*` line is the NuGet libraries and builds no package. The workflow is
-  **generated** — edit `../scripts/ci-template/` and re-run `vendor-ci.sh`, never the copy here.
-  `../kgsm-meta/ci/aggregate.sh` folds both packages into the fleet's pacman repository.
+- `README.md`: the library internals, the daemon on a host, the deploy specifics.
+- `../kgsm-docs/systems/assistant/speech.md`: why the daemon is its own process, the socket boundary, scanning.
+- `../kgsm-docs/reference/assistant-harness-protocol.md` (Speech): the routes a plugin sees.
+- `../scripts/deploy-template/README.md`: the deploy contract.
 
 ## Version tracking
 
-- **Three version clocks.** Each NuGet library carries its own `<Version>` and the repository's
-  `v<version>` tag and `CHANGELOG.md` heading name the library release line. The daemon's `<Version>`
-  is in `src/Daemon/tks-speech.csproj`, tagged `daemon-v<version>`, and `pkgver` in
-  `packaging/daemon/PKGBUILD` is the same number written a second time; the release workflow checks
-  they agree. The models package declares `pkgver` in `packaging/models/PKGBUILD`, tagged
-  `models-v<version>`, and moves when a model URL or digest moves and at no other time.
-- Bump for any user-facing change; update `CHANGELOG.md` in the same commit, under a heading that
-  names what was released.
-
-## Documentation & comments: present-tense canon only
-
-Prose in this repo — every doc, `README`/`CLAUDE.md` section, and in-code comment — describes
-**how the thing works right now**, nothing else. History lives in the `CHANGELOG` and git history;
-never duplicate it into docs or code. The full rule, which governs here, is in `../CLAUDE.md`: no
-transitions, no tombstones, no residue of the active work, no volatile numbers, edits are
-replacements. No emoji.
+- **Three version clocks.** Each NuGet library carries its own `<Version>`, and the repository's
+  `v<version>` tag and `CHANGELOG.md` heading name the library release line. The daemon's `<Version>` is in
+  `src/Daemon/tks-speech.csproj`, tagged `daemon-v<version>`, and `pkgver` in `packaging/daemon/PKGBUILD`
+  is the same number written a second time; the release workflow checks they agree. The models package
+  declares `pkgver` in `packaging/models/PKGBUILD`, tagged `models-v<version>`, and moves when a model URL
+  or digest moves and at no other time.
+- Bump for any user-facing change; update `CHANGELOG.md` in the same commit, under a heading that names
+  what was released.
