@@ -27,7 +27,8 @@ dotnet publish src/Daemon/tks-speech.csproj -c Release -r linux-x64 -o artifacts
 - `src/Speech.Engine`: the socket server, `SpeechRecogniser` (whisper) and `LaneTally`. It carries no
   configuration vocabulary; a host maps its own settings onto `SpeechEngineOptions`.
 - `src/Speech.Engine.Kokoro`: the synthesiser. Registering `KokoroSynthesis` turns speaking on.
-- `src/Daemon`: the `tks-speech` binary. `SpeechOptions` is the host's settings.
+- `src/Daemon`: the `tks-speech` binary. `SpeechOptions` is the host's settings, and `GpuSpeechCard`
+  shares the card through `TheKrystalShip.Gpu.Client`.
 
 ## Rules for editing this code
 
@@ -37,6 +38,11 @@ dotnet publish src/Daemon/tks-speech.csproj -c Release -r linux-x64 -o artifacts
   panel watching must not hold the models resident.
 - **Report what loaded, not what was asked for,** and `unknown` stays `unknown`.
 - **The models load on demand, never at startup:** on `Wake` or the first real request.
+- **On a shared card every use of the models takes a place first.** `CardGate` runs recognition,
+  synthesis and wake behind `ISpeechCard` and turns work away, as busy, once the card is asked back; a
+  scan never waits and holds no place. Freeing the card means the process exits, because unloading
+  inside it returns almost nothing. The engine names no broker; the daemon's `GpuSpeechCard` is the one
+  that does.
 - **Never call `KokoroVoiceManager`.** Its accessors bulk-load the whole `voices/` tree (157 arrays,
   measured 61MB resident to speak in one voice). `KokoroVoice.FromPath` reads one; `InstalledVoices` lists
   the directory and loads nothing.

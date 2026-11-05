@@ -5,6 +5,10 @@ Documentation=https://github.com/TheKrystalShip/tks-speech
 # serve that socket and should never be started without it.
 Requires=tks-speech.socket
 After=tks-speech.socket
+# The GPU lease broker's socket, when the host has one, is bound before this daemon puts the models on
+# the card. A host without the broker ignores the line.
+Wants=tks-gpu.socket
+After=tks-gpu.socket
 
 # On-demand activation plus idle-exit means start/exit cycles are normal — every stretch of voice
 # wakes the daemon and it unloads again afterwards. Disable systemd's start-rate limit so a run of

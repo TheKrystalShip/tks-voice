@@ -31,7 +31,17 @@
 
     // Must match ListenStream in tks-speech.socket. systemd binds that path and hands the listening
     // socket over, so this is only consulted when the daemon is started by hand.
-    "SocketPath": "/run/tks-speech/speech.sock"
+    "SocketPath": "/run/tks-speech/speech.sock",
+
+    // The GPU lease broker's socket, or empty for a host whose card this daemon has to itself. A host
+    // with no broker answering here behaves as one with this empty. With one, the daemon waits for its
+    // place before it puts the models on the card, and frees them by exiting when another service needs
+    // the memory.
+    "GpuSocketPath": "/run/tks-gpu/gpu.sock",
+
+    // The video memory in MiB the models need at their peak, recognising and speaking at the same
+    // time, measured on this card. It is what the broker is asked to set aside.
+    "GpuBudgetMiB": 1488
   },
 
   "Logging": {

@@ -12,7 +12,7 @@
 
     <!-- The daemon's own version clock, on the daemon-v tag prefix. The libraries beside it are NuGet
          packages on the v line and each carry a version of their own. -->
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
 
     <!-- Framework-dependent single-file deploy: the host has the .NET 10 runtime, so it is not
          bundled. The RID is supplied at publish time (deploy/deploy.sh passes -r linux-x64). -->
@@ -50,6 +50,9 @@
          reference is what decides which onnxruntime assembly wins — the GPU one. -->
     <PackageReference Include="KokoroSharp" Version="0.8.4" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Version="1.29.0" />
+
+    <!-- The GPU lease broker's client: this daemon shares the card with the other services that use it. -->
+    <PackageReference Include="TheKrystalShip.Gpu.Client" Version="1.0.0-dev.1" />
 
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.0" />
     <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.0" />

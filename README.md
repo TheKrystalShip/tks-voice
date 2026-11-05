@@ -139,6 +139,23 @@ the time of every token (`SpeechScan`), which says where to start listening from
 - **The status report carries it as its own lane**, `scan.*`, where turned-away scans are counted
   as rejected: that is the lane giving way, not failing.
 
+## Sharing the card
+
+A card shared with other services (`../kgsm-docs/systems/assistant/gpu.md`) is divided by the GPU lease
+broker, and this daemon is its `voice` tenant.
+
+- **A place before the models.** Each recognition, synthesis and wake waits for a ticket before it loads or
+  uses the models, sized by `Speech:GpuBudgetMiB`, the measured peak of hearing and speaking together. Two
+  pieces of work at once are two tickets and one hold.
+- **A scan never waits.** On a shared card, with the models not on it, a scan is answered busy and the
+  models are asked for in the background, so the scans that follow find them.
+- **Giving the card back is exiting.** When another service needs the memory the daemon finishes what is
+  running, answers what had not started as busy, frees the models and ends the process; systemd keeps the
+  socket, and the next request starts it again behind its ticket. A surface that was answered busy treats
+  it as an absence, as it does for a scan.
+- **A request whose surface has gone is withdrawn,** so it never runs later for nobody.
+- **The broker is optional.** `Speech:GpuSocketPath` empty, or no broker answering there, behaves as before.
+
 ## A host that cannot speak
 
 Synthesis is registered, not assumed. With no synthesiser registered nothing is loaded, nothing is

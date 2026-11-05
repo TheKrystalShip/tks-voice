@@ -81,6 +81,22 @@ internal sealed class SpeechOptions
     /// </remarks>
     public string SocketPath { get; set; } = "/run/tks-speech/speech.sock";
 
+    /// <summary>
+    /// The GPU lease broker's socket, or empty for a host whose card this daemon has to itself.
+    /// </summary>
+    /// <remarks>
+    /// A host with no broker answering here behaves as one with this empty: every piece of work is
+    /// granted at once. With one, the daemon waits for its place before it puts the models on the card
+    /// and frees them, by exiting, when another service needs the memory.
+    /// </remarks>
+    public string GpuSocketPath { get; set; } = "/run/tks-gpu/gpu.sock";
+
+    /// <summary>
+    /// The video memory in MiB the models need at their peak, recognising and speaking at the same
+    /// time, measured on the card this daemon runs on. It is what the broker is asked to set aside.
+    /// </summary>
+    public int GpuBudgetMiB { get; set; } = 1488;
+
     /// <summary>This host's settings as the engine reads them.</summary>
     public SpeechEngineOptions ForEngine() => new()
     {

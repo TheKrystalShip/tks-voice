@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using FluentAssertions;
 
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 using TheKrystalShip.Speech.Daemon;
 using TheKrystalShip.Speech.Engine;
@@ -104,6 +105,40 @@ public class DaemonConfigurationTests
 
         offered.Should().NotBeEmpty();
         offered.Should().OnlyContain(key => known.Contains(key));
+    }
+
+    [Fact]
+    public void TheBrokerIsReachedOnItsOwnSocketAndAsksForTheMeasuredPeak()
+    {
+        var options = new SpeechOptions();
+
+        options.GpuSocketPath.Should().Be("/run/tks-gpu/gpu.sock");
+        options.GpuBudgetMiB.Should().Be(1488);
+    }
+
+    [Fact]
+    public async Task ADaemonThatDoesNotUseTheCardOrNamesNoBrokerSharesNothing()
+    {
+        using ILoggerFactory loggers = LoggerFactory.Create(_ => { });
+
+        GpuSpeechCard.For(new SpeechOptions { GpuSocketPath = "" }, loggers).Should().BeNull();
+        GpuSpeechCard.For(new SpeechOptions { UseGpu = false, SpeakUseGpu = false }, loggers).Should().BeNull();
+
+        await using GpuSpeechCard? shares = GpuSpeechCard.For(new SpeechOptions(), loggers);
+        shares.Should().NotBeNull();
+        shares!.Arbitrated.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task WithNoBrokerOnTheHostWorkIsGrantedAtOnce()
+    {
+        using ILoggerFactory loggers = LoggerFactory.Create(_ => { });
+        var options = new SpeechOptions { GpuSocketPath = Path.Combine(Path.GetTempPath(), "no-broker-" + Guid.NewGuid().ToString("N")[..8] + ".sock") };
+        await using GpuSpeechCard card = GpuSpeechCard.For(options, loggers)!;
+
+        await using IAsyncDisposable lease = await card.BeginAsync("read-1", CancellationToken.None);
+
+        lease.Should().NotBeNull();
     }
 
     [Fact]

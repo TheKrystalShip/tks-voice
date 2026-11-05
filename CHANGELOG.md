@@ -8,6 +8,36 @@ A bracketed heading is the library release line, tagged `v<version>`. The daemon
 models package (`models-v`) are released on their own tags, and a heading prefixed with the package
 name belongs to that clock.
 
+## [2.8.0] - 2026-11-06
+
+### Added
+
+- `ISpeechCard` (`TheKrystalShip.Speech.Engine` 2.7.0): how a host shares its card with other services.
+  `SpeechServer` takes one, and each recognition, synthesis and wake waits for its place before it loads or
+  uses the models. A scan, which never waits, is answered busy while the models are not on a shared card,
+  and the models are asked for in the background. When the card is asked back the server finishes what is
+  running, answers what had not started as busy, frees the models and stops serving, which ends the
+  process and returns the memory. `SoleOccupant` is the host that has the card to itself.
+
+### Changed
+
+- A request waiting for its turn is withdrawn when its surface goes away, instead of running later for
+  nobody.
+
+## Daemon 1.1.0 - 2026-11-06
+
+### Added
+
+- The daemon shares the card through the GPU lease broker (`TheKrystalShip.Gpu.Client`, tenant `voice`):
+  a ticket per recognition, synthesis and wake, sized by `Speech:GpuBudgetMiB`, on the socket named by
+  `Speech:GpuSocketPath`. When another service needs the memory it finishes what is running, answers the
+  rest busy, frees the models and exits; the next request starts it again. With no broker answering, or
+  `Speech:GpuSocketPath` empty, it behaves as before.
+
+### Changed
+
+- `tks-speech.service` is ordered after `tks-gpu.socket` and wants it, when the host has one.
+
 ## Daemon 1.0.1 - 2026-10-09
 
 ### Changed

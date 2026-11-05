@@ -27,15 +27,25 @@ namespace TheKrystalShip.Speech.Engine;
 /// <b>Idling out is not a failure.</b> A daemon that exits has given the host back 1.6GB and a
 /// gigabyte of video memory, and systemd still holds the socket — the next request brings it back.
 /// </para>
+/// <para>
+/// <b>The card may be shared.</b> When an <see cref="ISpeechCard"/> arbitrates it, each recognition,
+/// synthesis and wake waits for its place before it loads or uses the models, and a scan, which never
+/// waits, is turned away while the models are not on the card. When the card is asked back the daemon
+/// finishes what is running, answers what had not started as busy, frees the models and exits.
+/// </para>
 /// </remarks>
 public sealed class SpeechServer(
     Socket listener,
     SpeechEngineOptions options,
     ISpeechHealth lifecycle,
     ILogger logger,
-    ISynthesiserFactory? synthesis = null)
+    ISynthesiserFactory? synthesis = null,
+    ISpeechCard? card = null)
 {
     private readonly SemaphoreSlim _loading = new(1, 1);
+    private readonly CardGate _card = new(card ?? SoleOccupant.Instance);
+    private CancellationTokenSource? _exit;
+    private int _loadRequested;
 
     /// <summary>
     /// Says what this host can and cannot do, once the models have had their chance to load.
@@ -119,6 +129,8 @@ public sealed class SpeechServer(
     {
         using var idle = new CancellationTokenSource();
         using var stopping = CancellationTokenSource.CreateLinkedTokenSource(ct, idle.Token);
+        _exit = idle;
+        card?.OnReleasing(_ => ReleaseCardAsync());
 
         Task watching = IdleAsync(idle, stopping.Token);
 
@@ -171,6 +183,11 @@ public sealed class SpeechServer(
         await using var stream = new NetworkStream(surface, ownsSocket: true);
         var writing = new SemaphoreSlim(1, 1);
 
+        // A request waiting for the card is withdrawn when its surface goes away, so a surface that gave
+        // up never has its request run later for nobody.
+        using var connection = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var answering = new List<Task>();
+
         long attached = Interlocked.Increment(ref _nextSurface);
         _surfaces[attached] = Attached(surface);
 
@@ -186,7 +203,14 @@ public sealed class SpeechServer(
                 // Off the read loop: recognition and synthesis are both blocking work of hundreds of
                 // milliseconds, and answering here would stop this surface being heard until it
                 // finished. Two surfaces asking at once are two of these.
-                _ = Task.Run(() => AnswerAsync(stream, writing, frame.Value.Kind, frame.Value.Payload, ct), ct);
+                Task answer = Task.Run(
+                    () => AnswerAsync(stream, writing, frame.Value.Kind, frame.Value.Payload, connection.Token), ct);
+
+                lock (answering)
+                {
+                    answering.RemoveAll(t => t.IsCompleted);
+                    answering.Add(answer);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -199,6 +223,12 @@ public sealed class SpeechServer(
         finally
         {
             _surfaces.TryRemove(attached, out _);
+
+            await connection.CancelAsync();
+            Task[] outstanding;
+            lock (answering) outstanding = [.. answering];
+            await Task.WhenAll(outstanding.Select(t => t.ContinueWith(_ => { }, TaskScheduler.Default)));
+
             writing.Dispose();
         }
     }
@@ -255,11 +285,13 @@ public sealed class SpeechServer(
                 case SpeechProtocol.Kind.Wake:
                 {
                     uint id = SpeechProtocol.IdOf(payload);
-                    await LoadedAsync(ct);
+                    bool woke = await _card.RunAsync("wake", LoadedAsync, ct);
 
                     await SendAsync(stream, writing, SpeechProtocol.Kind.Ready,
-                        SpeechProtocol.Ready(id, _ears?.IsAvailable == true, _mouth?.IsAvailable == true,
-                            Describe()), ct);
+                        woke
+                            ? SpeechProtocol.Ready(id, _ears?.IsAvailable == true, _mouth?.IsAvailable == true, Describe())
+                            : SpeechProtocol.Ready(id, false, false, "the card is not available to speech right now"),
+                        ct);
                     break;
                 }
 
@@ -268,11 +300,16 @@ public sealed class SpeechServer(
                     (uint id, bool ifIdle, string vocabulary, byte[] audio) =
                         SpeechProtocol.ReadTranscribe(payload);
 
-                    await LoadedAsync(ct);
+                    (SpeechProtocol.Outcome outcome, string text) = (SpeechProtocol.Outcome.Busy, string.Empty);
 
-                    (SpeechProtocol.Outcome outcome, string text) = _ears is null
-                        ? (SpeechProtocol.Outcome.Unavailable, string.Empty)
-                        : await _ears.ReadAsync(audio, vocabulary, ifIdle, ct);
+                    await _card.RunAsync("transcribe", async token =>
+                    {
+                        await LoadedAsync(token);
+
+                        (outcome, text) = _ears is null
+                            ? (SpeechProtocol.Outcome.Unavailable, string.Empty)
+                            : await _ears.ReadAsync(audio, vocabulary, ifIdle, token);
+                    }, ct);
 
                     await SendAsync(stream, writing, SpeechProtocol.Kind.Transcribed,
                         SpeechProtocol.Transcribed(id, outcome, text), ct);
@@ -283,11 +320,29 @@ public sealed class SpeechServer(
                 {
                     (uint id, byte[] audio) = SpeechProtocol.ReadScan(payload);
 
-                    await LoadedAsync(ct);
+                    (SpeechProtocol.Outcome outcome, SpeechScan scan) = (SpeechProtocol.Outcome.Busy, SpeechScan.Empty);
 
-                    (SpeechProtocol.Outcome outcome, SpeechScan scan) = _ears is null
-                        ? (SpeechProtocol.Outcome.Unavailable, SpeechScan.Empty)
-                        : await _ears.ScanAsync(audio, ct);
+                    // A scan never waits. On a shared card, with the models not on it, it is turned away
+                    // and the models are asked for in the background, so the scans that follow find them.
+                    if (_ears is null && _card.Arbitrated)
+                    {
+                        RequestLoad();
+                    }
+                    else if (_card.TryEnter())
+                    {
+                        try
+                        {
+                            await LoadedAsync(ct);
+
+                            (outcome, scan) = _ears is null
+                                ? (SpeechProtocol.Outcome.Unavailable, SpeechScan.Empty)
+                                : await _ears.ScanAsync(audio, ct);
+                        }
+                        finally
+                        {
+                            _card.Exit();
+                        }
+                    }
 
                     await SendAsync(stream, writing, SpeechProtocol.Kind.Scanned,
                         SpeechProtocol.Scanned(id, outcome, scan), ct);
@@ -372,15 +427,20 @@ public sealed class SpeechServer(
         Stream stream, SemaphoreSlim writing, uint id, SpeechProtocol.Format format,
         string named, string text, CancellationToken ct)
     {
-        await LoadedAsync(ct);
+        (SpeechProtocol.Outcome outcome, byte[] audio) = (SpeechProtocol.Outcome.Busy, []);
 
-        // An empty name is a surface asking for this host's voice, which is what they all should do —
-        // the point of the setting is that they agree without coordinating.
-        string voice = string.IsNullOrWhiteSpace(named) ? _voice : named;
+        await _card.RunAsync("synthesize", async token =>
+        {
+            await LoadedAsync(token);
 
-        (SpeechProtocol.Outcome outcome, byte[] audio) = _mouth is null
-            ? (SpeechProtocol.Outcome.Unavailable, [])
-            : await _mouth.SayAsync(text, voice, ct);
+            // An empty name is a surface asking for this host's voice, which is what they all should do —
+            // the point of the setting is that they agree without coordinating.
+            string voice = string.IsNullOrWhiteSpace(named) ? _voice : named;
+
+            (outcome, audio) = _mouth is null
+                ? (SpeechProtocol.Outcome.Unavailable, [])
+                : await _mouth.SayAsync(text, voice, token);
+        }, ct);
 
         if (outcome == SpeechProtocol.Outcome.Done && format == SpeechProtocol.Format.Wav)
             audio = Wave.Mono16(audio);
@@ -467,6 +527,54 @@ public sealed class SpeechServer(
             // cost this avoids is latency rather than correctness.
             logger.LogWarning(ex, "Speech: could not warm the recogniser");
         }
+    }
+
+    /// <summary>
+    /// Asks, once at a time, for the models to be put on the card, for a scan that cannot wait for them.
+    /// </summary>
+    private void RequestLoad()
+    {
+        if (Interlocked.CompareExchange(ref _loadRequested, 1, 0) != 0) return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _card.RunAsync("load", LoadedAsync, _exit?.Token ?? CancellationToken.None);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Speech: could not put the models on the card");
+            }
+            finally
+            {
+                Volatile.Write(ref _loadRequested, 0);
+            }
+        });
+    }
+
+    /// <summary>
+    /// The card has been asked back: finish what is running, turn away what has not started, free the
+    /// models and stop serving, which ends the process and returns the memory.
+    /// </summary>
+    private async Task ReleaseCardAsync()
+    {
+        logger.LogInformation("Speech: the card is wanted elsewhere — finishing what is running, then exiting");
+
+        await _card.DrainAsync(() =>
+        {
+            _ears?.Dispose();
+            _mouth?.Dispose();
+            _ears = null;
+            _mouth = null;
+            _loadedAt = null;
+            return Task.CompletedTask;
+        });
+
+        if (_exit is { } exit) await exit.CancelAsync();
     }
 
     /// <summary>Loads the models, once, however many surfaces arrive at the same moment.</summary>

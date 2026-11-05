@@ -26,7 +26,7 @@
 # is packaging/models/, with its own version.
 
 pkgname=tks-speech
-pkgver=1.0.1
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="TheKrystalShip speech service — recognition and synthesis for the assistant harness and every other surface"
 arch=('x86_64')

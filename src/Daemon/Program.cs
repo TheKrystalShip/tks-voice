@@ -76,8 +76,12 @@ if (listener is null) return 1;
 
 // This host answers out loud: it is the voice every surface speaks with, so it registers a
 // synthesiser. A host that only listens registers none and carries none of Kokoro's weight.
+// The card is shared with whatever else the host runs on it. The broker is optional: with none answering,
+// every piece of work is granted at once and nothing waits.
+await using GpuSpeechCard? card = GpuSpeechCard.For(options, loggers);
+
 await new SpeechServer(
-        listener, options.ForEngine(), new TksSpeechHealth(logger), logger, new KokoroSynthesis())
+        listener, options.ForEngine(), new TksSpeechHealth(logger), logger, new KokoroSynthesis(), card)
     .RunAsync(stopping.Token);
 return 0;
 
