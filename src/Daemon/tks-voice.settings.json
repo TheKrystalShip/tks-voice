@@ -1,0 +1,52 @@
+{
+  // tks-voice — this host's speech engine. Every value here can be overridden by an environment
+  // variable of the form Speech__Key, so this file is the default and never the only word.
+  "Speech": {
+    // The models. Outside the install prefix on purpose: the deploy syncs that prefix with
+    // `rsync --delete`, and these are 813MB that should survive it. deploy/setup.sh fetches them.
+    "ModelPath": "/var/lib/tks-voice/models/ggml-small.en.bin",
+    "UseGpu": true,
+
+    "SpeechModelPath": "/var/lib/tks-voice/models/kokoro.onnx",
+    "SpeakUseGpu": true,
+
+    // The voice every surface on this host speaks in. Kokoro's best-graded voice, and the one thing
+    // that makes an assistant sound the same in Discord as it does in a browser — surfaces ask for
+    // "this host's voice" rather than naming one, so there is nothing to keep in step.
+    "Voice": "af_heart",
+
+    // How fast this host speaks, against the voice's natural pace. 100 is the pace the voice was
+    // trained at; higher is faster. Clamped to 50-200. The voices stay natural a little way either
+    // side of 100 and start to sound wrong well before the ends of that range, so move it in small
+    // steps and listen.
+    "SpeechRate": 100,
+
+    // How long to stay loaded with nothing to say. Zero stays. Ending the process is the only thing
+    // that returns the 1.6GB and the gigabyte of video memory the models cost — unloading inside a
+    // running process does not, because the CUDA runtime behind them is resident for the life of the
+    // process. Nothing is lost by exiting: systemd holds the socket, and the next request starts this
+    // again at the cost of a few seconds' loading, which the assistant harness hides by waking the
+    // daemon when speech is about to be wanted.
+    "IdleMinutes": 5,
+
+    // Must match ListenStream in tks-voice.socket. systemd binds that path and hands the listening
+    // socket over, so this is only consulted when the daemon is started by hand.
+    "SocketPath": "/run/tks-voice/voice.sock",
+
+    // The GPU lease broker's socket, or empty for a host whose card this daemon has to itself. A host
+    // with no broker answering here behaves as one with this empty. With one, the daemon waits for its
+    // place before it puts the models on the card, and frees them by exiting when another service needs
+    // the memory.
+    "GpuSocketPath": "/run/tks-gpu/gpu.sock",
+
+    // The video memory in MiB the models need at their peak, recognising and speaking at the same
+    // time, measured on this card. It is what the broker is asked to set aside.
+    "GpuBudgetMiB": 1488
+  },
+
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information"
+    }
+  }
+}

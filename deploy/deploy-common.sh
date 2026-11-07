@@ -28,7 +28,7 @@ DEPLOY_USER="${KGSM_DEPLOY_USER:-$(id -un)}"
 DEPLOY_GROUP="${KGSM_DEPLOY_GROUP:-$(id -gn)}"
 
 # ── PROJECT BLOCK — the only part that changes per repo ───────────────────────
-PROJECT="tks-speech"
+PROJECT="tks-voice"
 
 # The systemd units this project owns, as filenames under deploy/. The FIRST one is the
 # primary service (the thing deploy.sh bounces and health-checks).
@@ -57,8 +57,8 @@ HEALTH_TRIES="${HEALTH_TRIES:-30}"
 # ── The models ────────────────────────────────────────────────────────────────
 # The unit's StateDirectory, which systemd creates owned by User= before ExecStart. What the models
 # ARE — their names, URLs and digests — is declared once in deploy/fetch-models.sh. A node gets those
-# bytes from the tks-speech-models package, whose PKGBUILD reads its URLs and digests out of that
-# same script, and keeps the script itself as /usr/bin/tks-speech-fetch-models to verify, repair or
+# bytes from the tks-voice-models package, whose PKGBUILD reads its URLs and digests out of that
+# same script, and keeps the script itself as /usr/bin/tks-voice-fetch-models to verify, repair or
 # relocate them.
 MODEL_DIR="/var/lib/${PROJECT}/models"
 FETCH_MODELS="${REPO_DIR}/deploy/fetch-models.sh"

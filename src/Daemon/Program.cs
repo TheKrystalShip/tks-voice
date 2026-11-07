@@ -5,12 +5,12 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32.SafeHandles;
 
-using TheKrystalShip.Speech;
-using TheKrystalShip.Speech.Daemon;
-using TheKrystalShip.Speech.Engine;
-using TheKrystalShip.Speech.Engine.Kokoro;
+using TheKrystalShip.Voice;
+using TheKrystalShip.Voice.Daemon;
+using TheKrystalShip.Voice.Engine;
+using TheKrystalShip.Voice.Engine.Kokoro;
 
-// tks-speech — the host's speech engine: one process holding whisper and kokoro, serving every
+// tks-voice — the host's speech engine: one process holding whisper and kokoro, serving every
 // surface that listens or speaks over a unix socket.
 //
 // It exists as its own process for one measured reason: the models cost about 1.6GB of host memory
@@ -19,7 +19,7 @@ using TheKrystalShip.Speech.Engine.Kokoro;
 // process releases everything. So the models live somewhere that can end without taking a Discord
 // bot or a web API with it.
 
-const string SettingsFile = "tks-speech.settings.json";
+const string SettingsFile = "tks-voice.settings.json";
 
 IConfigurationRoot configuration = new ConfigurationBuilder()
     .AddJsonFile(Path.Combine(AppContext.BaseDirectory, SettingsFile), optional: false)
@@ -38,7 +38,7 @@ using ILoggerFactory loggers = LoggerFactory.Create(logging =>
     logging.AddSystemdConsole();
 });
 
-ILogger logger = loggers.CreateLogger("tks-speech");
+ILogger logger = loggers.CreateLogger("tks-voice");
 
 // What this host can say, asked the way a surface asks it. Its real job is to be the deploy's health
 // probe: it proves the socket is bound, that connecting to it activates the daemon, and that the
@@ -52,7 +52,7 @@ if (args is ["--voices"])
     if (voices.Count == 0)
     {
         await Console.Error.WriteLineAsync(
-            $"tks-speech: no voices — is the daemon reachable on {options.SocketPath}?");
+            $"tks-voice: no voices — is the daemon reachable on {options.SocketPath}?");
         return 1;
     }
 
@@ -81,7 +81,7 @@ if (listener is null) return 1;
 await using GpuSpeechCard? card = GpuSpeechCard.For(options, loggers);
 
 await new SpeechServer(
-        listener, options.ForEngine(), new TksSpeechHealth(logger), logger, new KokoroSynthesis(), card)
+        listener, options.ForEngine(), new TksVoiceHealth(logger), logger, new KokoroSynthesis(), card)
     .RunAsync(stopping.Token);
 return 0;
 

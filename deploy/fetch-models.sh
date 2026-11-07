@@ -10,7 +10,7 @@
 #
 # This script is the single declaration of what those files are — their URLs and their digests. It
 # is called by deploy/setup.sh on a development host, and installed as
-# /usr/bin/tks-speech-fetch-models on a packaged one; packaging/models/PKGBUILD greps the six
+# /usr/bin/tks-voice-fetch-models on a packaged one; packaging/models/PKGBUILD greps the six
 # assignments below and hands them to makepkg as its source array. Every path to a model therefore
 # reads the same URLs against the same digests, and there is no second copy to drift.
 #
@@ -20,12 +20,12 @@
 #
 # Knobs:
 #   TKS_SPEECH_MODELS=0    do nothing and say so — this host will neither hear nor speak
-#   MODEL_DIR              where they go (default /var/lib/tks-speech/models)
+#   MODEL_DIR              where they go (default /var/lib/tks-voice/models)
 #   MODEL_OWNER            the account to give the directory to when run as root (default kgsm)
 #
 set -euo pipefail
 
-MODEL_DIR="${MODEL_DIR:-/var/lib/tks-speech/models}"
+MODEL_DIR="${MODEL_DIR:-/var/lib/tks-voice/models}"
 MODEL_OWNER="${MODEL_OWNER:-kgsm}"
 
 RECOGNITION_MODEL_NAME="ggml-small.en.bin"

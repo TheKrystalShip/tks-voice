@@ -5,9 +5,9 @@ using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
-using TheKrystalShip.Speech.Daemon;
-using TheKrystalShip.Speech.Engine;
-using TheKrystalShip.Speech.Engine.Kokoro;
+using TheKrystalShip.Voice.Daemon;
+using TheKrystalShip.Voice.Engine;
+using TheKrystalShip.Voice.Engine.Kokoro;
 
 using Xunit;
 
@@ -18,7 +18,7 @@ public class DaemonConfigurationTests
     private static SpeechOptions ShippedSettings()
     {
         IConfigurationRoot configuration = new ConfigurationBuilder()
-            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "tks-speech.settings.json"), optional: false)
+            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "tks-voice.settings.json"), optional: false)
             .Build();
 
         var options = new SpeechOptions();
@@ -70,7 +70,7 @@ public class DaemonConfigurationTests
         // systemd binds the unit's path and hands the socket over; the setting is only consulted when
         // the daemon is started by hand. A disagreement leaves a hand-started daemon serving a path
         // nobody connects to.
-        string unit = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "tks-speech.socket"));
+        string unit = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "tks-voice.socket"));
         Match listen = Regex.Match(unit, @"^ListenStream=(.+)$", RegexOptions.Multiline);
 
         listen.Success.Should().BeTrue();
@@ -80,7 +80,7 @@ public class DaemonConfigurationTests
     [Fact]
     public void TheModelPathsAreTheDirectoryTheServiceOwns()
     {
-        string unit = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "tks-speech.service"));
+        string unit = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "tks-voice.service"));
         Match state = Regex.Match(unit, @"^StateDirectory=(.+)$", RegexOptions.Multiline);
 
         state.Success.Should().BeTrue();
@@ -96,7 +96,7 @@ public class DaemonConfigurationTests
     {
         // A variable naming a key the settings file does not declare binds to nothing, and the host
         // keeps running on its defaults with no sign that the override was ignored.
-        string template = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "tks-speech.env.example"));
+        string template = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "tks-voice.env.example"));
         string[] known = typeof(SpeechOptions).GetProperties().Select(p => p.Name).ToArray();
 
         var offered = Regex.Matches(template, @"^#?\s*Speech__(\w+)=", RegexOptions.Multiline)

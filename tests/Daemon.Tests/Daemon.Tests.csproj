@@ -19,18 +19,18 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../src/Daemon/tks-speech.csproj" />
+    <ProjectReference Include="../../src/Daemon/tks-voice.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- The files the daemon ships beside its binary, read as the deploy reads them. -->
-    <Content Include="../../deploy/tks-speech.env.example" Link="tks-speech.env.example">
+    <Content Include="../../deploy/tks-voice.env.example" Link="tks-voice.env.example">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="../../deploy/tks-speech.service" Link="tks-speech.service">
+    <Content Include="../../deploy/tks-voice.service" Link="tks-voice.service">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="../../deploy/tks-speech.socket" Link="tks-speech.socket">
+    <Content Include="../../deploy/tks-voice.socket" Link="tks-voice.socket">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

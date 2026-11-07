@@ -163,7 +163,7 @@ jobs:
       - name: Verify the PKGBUILD matches the daemon version
         run: |
           pkgver="$(sed -n 's/^pkgver=//p' packaging/daemon/PKGBUILD | head -1)"
-          built="$(sed -n 's|.*<Version>\(.*\)</Version>.*|\1|p' src/Daemon/tks-speech.csproj | head -1)"
+          built="$(sed -n 's|.*<Version>\(.*\)</Version>.*|\1|p' src/Daemon/tks-voice.csproj | head -1)"
           if [ "$pkgver" != "$built" ]; then
             echo "::error::packaging/daemon/PKGBUILD declares ${pkgver} but the daemon csproj declares ${built}"
             exit 1
@@ -174,14 +174,14 @@ jobs:
       - name: Test
         env:
           DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: '1'
-        run: dotnet test tks-speech.slnx -c Release --nologo
+        run: dotnet test tks-voice.slnx -c Release --nologo
 
       # Framework-dependent single-file — a node carries the .NET runtime, so it is not bundled.
       - name: Publish
         env:
           DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: '1'
         run: |
-          dotnet publish src/Daemon/tks-speech.csproj -c Release -r linux-x64 -o artifacts/publish
+          dotnet publish src/Daemon/tks-voice.csproj -c Release -r linux-x64 -o artifacts/publish
           # KokoroSharp copies its voice files to the BUILD output and its targets have no publish
           # step; the csproj carries them over. A publish tree without them yields a daemon that
           # loads kokoro and then has no voice to speak in — silent until somebody asks it to talk.

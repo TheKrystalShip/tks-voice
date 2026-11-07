@@ -1,6 +1,6 @@
-using TheKrystalShip.Speech.Engine;
+using TheKrystalShip.Voice.Engine;
 
-namespace TheKrystalShip.Speech.Daemon;
+namespace TheKrystalShip.Voice.Daemon;
 
 /// <summary>
 /// This host's speech configuration — the models, the card, and the voice it answers in.
@@ -21,7 +21,7 @@ internal sealed class SpeechOptions
     /// Outside the install prefix, because the deploy syncs that prefix with <c>rsync --delete</c> and
     /// a 488MB download is not something to re-fetch on every deploy.
     /// </remarks>
-    public string ModelPath { get; set; } = "/var/lib/tks-speech/models/ggml-small.en.bin";
+    public string ModelPath { get; set; } = "/var/lib/tks-voice/models/ggml-small.en.bin";
 
     /// <summary>
     /// Whether to recognise speech on the graphics card. Around forty times faster than the
@@ -30,7 +30,7 @@ internal sealed class SpeechOptions
     public bool UseGpu { get; set; } = true;
 
     /// <summary>The Kokoro model used to synthesise speech.</summary>
-    public string SpeechModelPath { get; set; } = "/var/lib/tks-speech/models/kokoro.onnx";
+    public string SpeechModelPath { get; set; } = "/var/lib/tks-voice/models/kokoro.onnx";
 
     /// <summary>
     /// Whether to synthesise speech on the graphics card. Around eight times faster than the
@@ -75,11 +75,11 @@ internal sealed class SpeechOptions
     /// The socket surfaces reach this daemon on.
     /// </summary>
     /// <remarks>
-    /// Must match the <c>ListenStream=</c> in <c>tks-speech.socket</c>: systemd binds that path and
+    /// Must match the <c>ListenStream=</c> in <c>tks-voice.socket</c>: systemd binds that path and
     /// hands the listening socket over, so this value is only consulted when the daemon is started by
     /// hand.
     /// </remarks>
-    public string SocketPath { get; set; } = "/run/tks-speech/speech.sock";
+    public string SocketPath { get; set; } = "/run/tks-voice/voice.sock";
 
     /// <summary>
     /// The GPU lease broker's socket, or empty for a host whose card this daemon has to itself.

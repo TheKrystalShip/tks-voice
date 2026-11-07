@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <RootNamespace>TheKrystalShip.Voice.Engine.Kokoro</RootNamespace>
+    <AssemblyName>TheKrystalShip.Voice.Engine.Kokoro</AssemblyName>
+
+    <!-- Separate from the engine because of what it drags behind it: Kokoro's text normalisation is
+         tens of megabytes of managed assemblies before a model is loaded, and a host that only needs
+         to listen should not be carrying them. Registering this package IS how a host turns synthesis
+         on; there is no setting. -->
+    <PackageId>TheKrystalShip.Voice.Engine.Kokoro</PackageId>
+    <Version>2.0.0</Version>
+    <Authors>Heisenberg</Authors>
+    <Description>Kokoro speech synthesis for TheKrystalShip.Voice.Engine: registered by a host that answers out loud, and absent entirely from one that does not.</Description>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/TheKrystalShip/tks-voice</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/TheKrystalShip/tks-voice</RepositoryUrl>
+    <RepositoryType>GitHub</RepositoryType>
+    <NeutralLanguage>en</NeutralLanguage>
+
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Voice/TheKrystalShip.Voice.csproj" />
+    <ProjectReference Include="../Voice.Engine/TheKrystalShip.Voice.Engine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
+    <PackageReference Include="KokoroSharp" Version="0.8.4" />
+  </ItemGroup>
+
+</Project>

@@ -10,21 +10,21 @@
 # Its own package, its own directory and its own version, because the weights and the daemon move on
 # different clocks. A model file that has not changed in a year has no reason to be re-downloaded
 # because the daemon gained a log line, and one package carrying both would put 813MB of release
-# asset behind every version bump. pkgver moves here when a URL or a digest below moves, and at no
+# asset behind every version bump. pkgver moves here when a URL or a digest below or the package name moves, and at no
 # other time — it is on the `models-v` tag prefix and never matches the daemon's.
 #
-# There is no groups=(). This arrives as a dependency of tks-speech, and listing it in a selection
+# There is no groups=(). This arrives as a dependency of tks-voice, and listing it in a selection
 # prompt would offer a choice that is not one.
 #
 # Nothing is built here. makepkg's own source handling fetches the files and checks the digests, and
 # package() copies them into place.
 
-pkgname=tks-speech-models
-pkgver=1.0.0
+pkgname=tks-voice-models
+pkgver=1.1.0
 pkgrel=1
-pkgdesc="Speech models for tks-speech — whisper small.en to hear with, kokoro to speak with"
+pkgdesc="Speech models for tks-voice — whisper small.en to hear with, kokoro to speak with"
 arch=('any')
-url="https://github.com/TheKrystalShip/tks-speech"
+url="https://github.com/TheKrystalShip/tks-voice"
 # Not this project's GPL. These are third-party weights carrying their own upstream terms — the
 # whisper.cpp ggml conversions are MIT, Kokoro-82M is Apache-2.0 — and no line of this project is in
 # the package, so none of this project's licensing travels with it. The MIT text names a copyright
@@ -35,7 +35,7 @@ license=('MIT' 'Apache-2.0')
 # !strip because the payload is two opaque binaries and the strip pass has nothing to find in them.
 options=('!debug' '!strip')
 
-_modeldir=/var/lib/tks-speech/models
+_modeldir=/var/lib/tks-voice/models
 
 # What the two files are — their names, their URLs and their digests — is declared once, in
 # deploy/fetch-models.sh, and read back out of it here. A digest written down twice is two things to

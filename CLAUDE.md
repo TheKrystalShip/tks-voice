@@ -1,19 +1,19 @@
 # CLAUDE.md
 
-`tks-speech` is the organization's speech repository: the wire contract and client every surface consumes,
-the engine behind the socket, and `tks-speech`, the daemon that holds whisper and kokoro and serves
+`tks-voice` is the organization's voice repository: the wire contract and client every surface consumes,
+the engine behind the socket, and `tks-voice`, the daemon that holds whisper and kokoro and serves
 recognition and synthesis over a unix socket. It belongs to no product. Canon:
-`../kgsm-docs/components/tks-speech.md` and `../kgsm-docs/systems/assistant/speech.md`; this repo's
+`../kgsm-docs/components/tks-voice.md` and `../kgsm-docs/systems/assistant/speech.md`; this repo's
 `README.md` holds the pieces, the daemon on a host, the library internals and the deploy specifics. The
 workspace rules in `../CLAUDE.md` bind this repo, which is its own git repo.
 
 ## Commands
 
 ```bash
-dotnet build tks-speech.slnx -c Release          # expect 0 warnings
-dotnet test  tks-speech.slnx -c Release          # hermetic; no models, no card, no socket
-dotnet publish src/Daemon/tks-speech.csproj -c Release -r linux-x64 -o artifacts/publish
-/opt/tks-speech/tks-speech --voices              # what this host can say (activates the daemon; loads no model)
+dotnet build tks-voice.slnx -c Release          # expect 0 warnings
+dotnet test  tks-voice.slnx -c Release          # hermetic; no models, no card, no socket
+dotnet publish src/Daemon/tks-voice.csproj -c Release -r linux-x64 -o artifacts/publish
+/opt/tks-voice/tks-voice --voices              # what this host can say (activates the daemon; loads no model)
 
 ./deploy/setup.sh     # ONCE per host. Asks for sudo. Fetches the two models.
 ./deploy/deploy.sh    # every deploy. NO sudo, NO prompts.
@@ -21,13 +21,13 @@ dotnet publish src/Daemon/tks-speech.csproj -c Release -r linux-x64 -o artifacts
 
 ## Layout
 
-- `src/Speech`: `TheKrystalShip.Speech`, the wire protocol, the client, `SpokenSentences`,
+- `src/Voice`: `TheKrystalShip.Voice`, the wire protocol, the client, `SpokenSentences`,
   `SpokenVocabulary` and `SpeechStatus`. AOT-safe: hand-rolled framing, no serializer, no reflection. The
   socket path is the caller's to supply.
-- `src/Speech.Engine`: the socket server, `SpeechRecogniser` (whisper) and `LaneTally`. It carries no
+- `src/Voice.Engine`: the socket server, `SpeechRecogniser` (whisper) and `LaneTally`. It carries no
   configuration vocabulary; a host maps its own settings onto `SpeechEngineOptions`.
-- `src/Speech.Engine.Kokoro`: the synthesiser. Registering `KokoroSynthesis` turns speaking on.
-- `src/Daemon`: the `tks-speech` binary. `SpeechOptions` is the host's settings, and `GpuSpeechCard`
+- `src/Voice.Engine.Kokoro`: the synthesiser. Registering `KokoroSynthesis` turns speaking on.
+- `src/Daemon`: the `tks-voice` binary. `SpeechOptions` is the host's settings, and `GpuSpeechCard`
   shares the card through `TheKrystalShip.Gpu.Client`.
 
 ## Rules for editing this code
@@ -71,9 +71,9 @@ dotnet publish src/Daemon/tks-speech.csproj -c Release -r linux-x64 -o artifacts
 
 - **Three version clocks.** Each NuGet library carries its own `<Version>`, and the repository's
   `v<version>` tag and `CHANGELOG.md` heading name the library release line. The daemon's `<Version>` is in
-  `src/Daemon/tks-speech.csproj`, tagged `daemon-v<version>`, and `pkgver` in `packaging/daemon/PKGBUILD`
+  `src/Daemon/tks-voice.csproj`, tagged `daemon-v<version>`, and `pkgver` in `packaging/daemon/PKGBUILD`
   is the same number written a second time; the release workflow checks they agree. The models package
-  declares `pkgver` in `packaging/models/PKGBUILD`, tagged `models-v<version>`, and moves when a model URL
-  or digest moves and at no other time.
+  declares `pkgver` in `packaging/models/PKGBUILD`, tagged `models-v<version>`, and moves when a model URL,
+  a digest or the package's name moves, and at no other time.
 - Bump for any user-facing change; update `CHANGELOG.md` in the same commit, under a heading that names
   what was released.

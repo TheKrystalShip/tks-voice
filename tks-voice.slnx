@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="src/Daemon/tks-voice.csproj" />
+  <Project Path="src/Voice/TheKrystalShip.Voice.csproj" />
+  <Project Path="src/Voice.Engine/TheKrystalShip.Voice.Engine.csproj" />
+  <Project Path="src/Voice.Engine.Kokoro/TheKrystalShip.Voice.Engine.Kokoro.csproj" />
+  <Project Path="tests/Daemon.Tests/Daemon.Tests.csproj" />
+  <Project Path="tests/Voice.Tests/Voice.Tests.csproj" />
+</Solution>

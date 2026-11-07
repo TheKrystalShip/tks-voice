@@ -2,7 +2,7 @@
 #
 # Build from this directory:  cd packaging/daemon && makepkg
 #
-# The speech service — one socket-activated daemon holding whisper and kokoro, serving recognition and
+# The voice service — one socket-activated daemon holding whisper and kokoro, serving recognition and
 # synthesis to every surface on the host. Socket-activated and idle-exiting: enable the .socket, not
 # the .service. An inactive .service is its resting state, and ending the process is the only thing
 # that gives back the ~1.6GB and ~1.1GB of video memory the models cost.
@@ -14,23 +14,23 @@
 #
 # Its own directory and its own version, on the `daemon-v` tag prefix: the rest of this repository is
 # NuGet packages on the `v` line, each with a version of its own, and none of them is this. pkgver
-# moves with the daemon's <Version> in src/Daemon/tks-speech.csproj, which the release workflow checks.
+# moves with the daemon's <Version> in src/Daemon/tks-voice.csproj, which the release workflow checks.
 #
 # Framework-dependent, so it declares the .NET runtime — Microsoft.NETCore.App, not ASP.NET: this
 # daemon serves a unix socket with hand-rolled framing and hosts no web stack.
 #
-# The two models (813MB) are their own package, tks-speech-models, depended on here — so installing
+# The two models (813MB) are their own package, tks-voice-models, depended on here — so installing
 # this brings everything it needs to hear and speak and nothing has to reach out afterwards. They are
 # packaged separately because the weights and the daemon move on different clocks: files that never
 # change have no business being a gigabyte of release asset behind every version bump. Their PKGBUILD
 # is packaging/models/, with its own version.
 
-pkgname=tks-speech
-pkgver=1.1.0
+pkgname=tks-voice
+pkgver=2.0.0
 pkgrel=1
-pkgdesc="TheKrystalShip speech service — recognition and synthesis for the assistant harness and every other surface"
+pkgdesc="TheKrystalShip voice service — recognition and synthesis for the assistant harness and every other surface"
 arch=('x86_64')
-url="https://github.com/TheKrystalShip/tks-speech"
+url="https://github.com/TheKrystalShip/tks-voice"
 license=('GPL-3.0-or-later')
 # No separate debug package: these are shipped to a private fleet, not a distro archive.
 #
@@ -44,15 +44,15 @@ options=('!debug' '!strip')
 # libgomp is not optional and not the GPU's: whisper's CPU backend (libggml-cpu-whisper.so) links
 # it, and that backend is what every host without a usable card hears on.
 #
-# tks-speech-models carries the 813MB this daemon is mute without. A hard dependency because a host
+# tks-voice-models carries the 813MB this daemon is mute without. A hard dependency because a host
 # that can neither hear nor speak is not a degraded speech service, it is no speech service.
 #
-# curl and coreutils are tks-speech-fetch-models' rather than the daemon's — it verifies and repairs
+# curl and coreutils are tks-voice-fetch-models' rather than the daemon's — it verifies and repairs
 # what is in the model directory and fetches into a MODEL_DIR somewhere else, which is what a host keeping the models on other storage uses.
 #
 # kgsm-base carries the kgsm account this unit runs as and whose group owns the socket, plus the
 # preset policy deciding whether this runs here.
-depends=('kgsm-base' 'tks-speech-models' 'systemd' 'glibc' 'libgomp' 'dotnet-runtime' 'curl' 'coreutils')
+depends=('kgsm-base' 'tks-voice-models' 'systemd' 'glibc' 'libgomp' 'dotnet-runtime' 'curl' 'coreutils')
 # The card is worth roughly forty times on recognition and eight on synthesis, and neither refuses
 # without one — so it stays optional. The three are distinct: nvidia-utils carries libcuda.so.1 (the
 # driver), cuda the runtime libraries both backends link, and cuDNN matters for synthesis
@@ -62,16 +62,16 @@ optdepends=(
     'cuda: GPU recognition and synthesis — both fall back to the processor without it'
     'cudnn: GPU synthesis specifically'
 )
-backup=('etc/tks-speech/tks-speech.env')
+backup=('etc/tks-voice/tks-voice.env')
 install="${pkgname}.install"
 
 _stage() { printf '%s' "${KGSM_STAGE:-${startdir}/../../artifacts/publish}"; }
 
 build() {
     local stage; stage="$(_stage)"
-    [[ -e "${stage}/tks-speech" ]] || {
+    [[ -e "${stage}/tks-voice" ]] || {
         printf '\n  no publish output at %s\n' "$stage" >&2
-        printf '  build it first:  dotnet publish src/Daemon/tks-speech.csproj -c Release -r linux-x64 -o artifacts/publish\n' >&2
+        printf '  build it first:  dotnet publish src/Daemon/tks-voice.csproj -c Release -r linux-x64 -o artifacts/publish\n' >&2
         printf '  or point KGSM_STAGE at an existing one.\n\n' >&2
         return 1
     }
@@ -97,12 +97,12 @@ package() {
 
     # Both units ship; only the .socket is meant to be enabled. The .service is pulled in on demand
     # and exits again after Speech__IdleMinutes.
-    install -Dm644 "${repo}/deploy/tks-speech.service" \
-        "${pkgdir}/usr/lib/systemd/system/tks-speech.service"
-    install -Dm644 "${repo}/deploy/tks-speech.socket" \
-        "${pkgdir}/usr/lib/systemd/system/tks-speech.socket"
+    install -Dm644 "${repo}/deploy/tks-voice.service" \
+        "${pkgdir}/usr/lib/systemd/system/tks-voice.service"
+    install -Dm644 "${repo}/deploy/tks-voice.socket" \
+        "${pkgdir}/usr/lib/systemd/system/tks-voice.socket"
 
-    # The binary on PATH, for `tks-speech --voices` — the one call that proves the socket is bound,
+    # The binary on PATH, for `tks-voice --voices` — the one call that proves the socket is bound,
     # that connecting activates the daemon, and that it reads its configuration. /usr/bin, never
     # /usr/local/bin: /usr/local belongs to the local administrator and no package may write there.
     install -dm755 "${pkgdir}/usr/bin"
@@ -111,7 +111,7 @@ package() {
     # Root-owned 0640: systemd reads EnvironmentFile= as root before dropping privileges, so nothing
     # needs to read it as the service user. There is no secret in it either way — this daemon holds
     # no credential and authenticates nobody.
-    install -Dm640 "${repo}/deploy/tks-speech.env.example" \
+    install -Dm640 "${repo}/deploy/tks-voice.env.example" \
         "${pkgdir}/etc/${pkgname}/${pkgname}.env"
 
     # The same script deploy/setup.sh runs, and the same declaration packaging/models/PKGBUILD reads
@@ -120,7 +120,7 @@ package() {
     # the model directory, replaces a file that does not match its digest, and fetches into a
     # MODEL_DIR elsewhere for a host that keeps 813MB on other storage.
     install -Dm755 "${repo}/deploy/fetch-models.sh" \
-        "${pkgdir}/usr/bin/tks-speech-fetch-models"
+        "${pkgdir}/usr/bin/tks-voice-fetch-models"
 
     install -Dm644 "${repo}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }

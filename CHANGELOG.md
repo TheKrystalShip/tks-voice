@@ -8,6 +8,32 @@ A bracketed heading is the library release line, tagged `v<version>`. The daemon
 models package (`models-v`) are released on their own tags, and a heading prefixed with the package
 name belongs to that clock.
 
+## [3.0.0] - 2026-11-07
+
+### Changed
+
+- The repository is `tks-voice`, and its libraries are new packages under new ids:
+  `TheKrystalShip.Voice` 2.0.0, `TheKrystalShip.Voice.Engine` 3.0.0 and
+  `TheKrystalShip.Voice.Engine.Kokoro` 2.0.0, in the `TheKrystalShip.Voice` namespaces. The types keep
+  their names. The `TheKrystalShip.Speech` packages stay on the feed as they are and take no further
+  versions.
+
+## Daemon 2.0.0 - 2026-11-07
+
+### Changed
+
+- The daemon is `tks-voice`: the binary, the units `tks-voice.socket` and `tks-voice.service`, the
+  install prefix `/opt/tks-voice`, the configuration `/etc/tks-voice/tks-voice.env`, the models under
+  `/var/lib/tks-voice/models` and the socket `/run/tks-voice/voice.sock`. Its settings keep the
+  `Speech` section.
+
+## Models 1.1.0 - 2026-11-07
+
+### Changed
+
+- The package is `tks-voice-models` and places the models under `/var/lib/tks-voice/models`. The files
+  and their digests are the same.
+
 ## [2.8.0] - 2026-11-06
 
 ### Added

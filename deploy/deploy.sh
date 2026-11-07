@@ -45,7 +45,7 @@ require_setup
 # ── 1. Build (unprivileged, before anything is disrupted) ─────────────────────
 log "publishing (${RID}) → ${PUBLISH_DIR}"
 rm -rf "$PUBLISH_DIR"
-dotnet publish "${REPO_DIR}/src/Daemon/tks-speech.csproj" -c Release -r "$RID" -o "$PUBLISH_DIR"
+dotnet publish "${REPO_DIR}/src/Daemon/tks-voice.csproj" -c Release -r "$RID" -o "$PUBLISH_DIR"
 
 # ── 2. Refresh the unit if it changed (we own the file; systemd reads it via the symlink) ──
 install_units_unprivileged

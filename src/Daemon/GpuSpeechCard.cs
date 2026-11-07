@@ -1,9 +1,9 @@
 using Microsoft.Extensions.Logging;
 
 using TheKrystalShip.Gpu;
-using TheKrystalShip.Speech.Engine;
+using TheKrystalShip.Voice.Engine;
 
-namespace TheKrystalShip.Speech.Daemon;
+namespace TheKrystalShip.Voice.Daemon;
 
 /// <summary>
 /// Shares the host's card with the other services that use it, through the GPU lease broker.

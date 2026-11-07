@@ -1,8 +1,0 @@
-<Solution>
-  <Project Path="src/Daemon/tks-speech.csproj" />
-  <Project Path="src/Speech/TheKrystalShip.Speech.csproj" />
-  <Project Path="src/Speech.Engine/TheKrystalShip.Speech.Engine.csproj" />
-  <Project Path="src/Speech.Engine.Kokoro/TheKrystalShip.Speech.Engine.Kokoro.csproj" />
-  <Project Path="tests/Daemon.Tests/Daemon.Tests.csproj" />
-  <Project Path="tests/Speech.Tests/Speech.Tests.csproj" />
-</Solution>

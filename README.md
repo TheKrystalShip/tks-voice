@@ -1,15 +1,15 @@
-# tks-speech
+# tks-voice
 
 A voice for a host: recognition and synthesis behind one unix socket, the client that speaks to it,
 and the daemon that serves it.
 
 | Piece | What it is |
 |---|---|
-| `TheKrystalShip.Speech` | NuGet. The wire contract and the client. What a surface consumes to listen or speak. No models, no natives. |
-| `TheKrystalShip.Speech.Engine` | NuGet. The daemon's working half: the socket server and the whisper recogniser. What a host embeds. |
-| `TheKrystalShip.Speech.Engine.Kokoro` | NuGet. Kokoro synthesis, registered by a host that answers out loud. |
-| `tks-speech` | The daemon: the engine, Kokoro and the natives, published as one framework-dependent single-file binary and run by systemd on a socket. |
-| `tks-speech-models` | The two model files the daemon loads, packaged on their own clock. |
+| `TheKrystalShip.Voice` | NuGet. The wire contract and the client. What a surface consumes to listen or speak. No models, no natives. |
+| `TheKrystalShip.Voice.Engine` | NuGet. The daemon's working half: the socket server and the whisper recogniser. What a host embeds. |
+| `TheKrystalShip.Voice.Engine.Kokoro` | NuGet. Kokoro synthesis, registered by a host that answers out loud. |
+| `tks-voice` | The daemon: the engine, Kokoro and the natives, published as one framework-dependent single-file binary and run by systemd on a socket. |
+| `tks-voice-models` | The two model files the daemon loads, packaged on their own clock. |
 
 The libraries are released on the `v` tag line and published as NuGet packages. The daemon is
 released on `daemon-v`, the models on `models-v`; each is a pacman package.
@@ -17,14 +17,14 @@ released on `daemon-v`, the models on `models-v`; each is a pacman package.
 ## Commands
 
 ```bash
-dotnet build tks-speech.slnx -c Release
-dotnet test  tks-speech.slnx -c Release         # hermetic; no models, no card, no socket
-tks-speech --voices                              # what this host can say (activates the daemon; loads no model)
+dotnet build tks-voice.slnx -c Release
+dotnet test  tks-voice.slnx -c Release         # hermetic; no models, no card, no socket
+tks-voice --voices                              # what this host can say (activates the daemon; loads no model)
 ```
 
 ## The daemon on a host
 
-The daemon is socket-activated. systemd binds `/run/tks-speech/speech.sock` and starts the service
+The daemon is socket-activated. systemd binds `/run/tks-voice/voice.sock` and starts the service
 on the first connection; the service exits after `Speech:IdleMinutes` without a request and the
 socket stays bound. The socket's filesystem permissions (`0660`, the deploying user's group) are the
 whole access boundary.
@@ -36,12 +36,12 @@ whole access boundary.
 
 | Path | Holds |
 |---|---|
-| `/opt/tks-speech` | The published daemon. Replaced wholesale by every deploy. |
-| `/var/lib/tks-speech/models` | The whisper and kokoro model files. Survive every deploy. |
-| `/etc/tks-speech/tks-speech.env` | Operator overrides in `Speech__Key` form. Seeded once, never overwritten. |
+| `/opt/tks-voice` | The published daemon. Replaced wholesale by every deploy. |
+| `/var/lib/tks-voice/models` | The whisper and kokoro model files. Survive every deploy. |
+| `/etc/tks-voice/tks-voice.env` | Operator overrides in `Speech__Key` form. Seeded once, never overwritten. |
 
 `deploy/fetch-models.sh` is the single declaration of the model files: names, URLs and digests. It
-is also the packaged `tks-speech-fetch-models` repair tool.
+is also the packaged `tks-voice-fetch-models` repair tool.
 
 ## Why the daemon is a separate process
 
@@ -80,21 +80,21 @@ and `Speech:IdleMinutes` is the only lever.
 
 - **The `.socket` is what is enabled,** not the `.service`; an inactive service is the resting state.
 - **`deploy.sh` never starts the service.** It stops it (releasing the binary and the models), syncs,
-  re-activates the socket and then connects: the health probe is `tks-speech --voices`, which proves the
+  re-activates the socket and then connects: the health probe is `tks-voice --voices`, which proves the
   socket is bound, that connecting activates the daemon, and that the daemon reads its configuration and
   answers.
-- **The models live in `/var/lib/tks-speech/models`** (the unit's `StateDirectory`), outside the install
+- **The models live in `/var/lib/tks-voice/models`** (the unit's `StateDirectory`), outside the install
   prefix because `deploy.sh` syncs that prefix with `rsync --delete`. `deploy/fetch-models.sh` verifies each
   file against its digest and downloads what is missing or wrong; a node gets the same bytes from the
-  `tks-speech-models` package and keeps the script as `/usr/bin/tks-speech-fetch-models`.
+  `tks-voice-models` package and keeps the script as `/usr/bin/tks-voice-fetch-models`.
 - **A publish carries only the natives this RID can load.** `Whisper.net.Runtime` emits every architecture
   regardless of `-r`; the `DropForeignWhisperNatives` target keeps `runtimes/<rid>` and
   `runtimes/cuda/<rid>`. The csproj also carries KokoroSharp's `voices/` into the publish tree and drops the
   Windows ONNX natives, which the Linux resolver would otherwise find first and fail on.
 - **The packaged binary is not stripped** (`options=('!strip')`): a single-file publish appends its managed
   assemblies to the apphost ELF, and `strip` drops them.
-- **Two packages, two PKGBUILD directories.** `packaging/daemon/` is `tks-speech`; `packaging/models/` is
-  `tks-speech-models`, which the daemon hard-depends on; a split package would share one `pkgver` and the
+- **Two packages, two PKGBUILD directories.** `packaging/daemon/` is `tks-voice`; `packaging/models/` is
+  `tks-voice-models`, which the daemon hard-depends on; a split package would share one `pkgver` and the
   weights move on their own clock. `.github/workflows/release.yml` builds each on its tag prefix
   (`daemon-v*`, `models-v*`); the `v*` line is the NuGet libraries and builds no package.
   `../kgsm-meta/ci/aggregate.sh` folds both packages into the fleet's pacman repository.
