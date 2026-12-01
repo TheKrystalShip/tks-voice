@@ -64,7 +64,7 @@ dotnet publish src/Daemon/tks-voice.csproj -c Release -r linux-x64 -o artifacts/
 
 - `README.md`: the library internals, the daemon on a host, the deploy specifics.
 - `../kgsm-docs/systems/assistant/speech.md`: why the daemon is its own process, the socket boundary, scanning.
-- `../kgsm-docs/reference/assistant-harness-protocol.md` (Speech): the routes a plugin sees.
+- `../kgsm-docs/reference/assistant-harness-protocol.md` (Speech): the routes an agent's turn sees.
 - `../scripts/deploy-template/README.md`: the deploy contract.
 
 ## Version tracking
