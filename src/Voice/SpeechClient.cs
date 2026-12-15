@@ -147,6 +147,34 @@ public sealed class SpeechClient : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
+    /// Reads one utterance as <see cref="TranscribeAsync"/> does, and asks whether it is a finished turn.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>EndOfTurn is the probability, 0 to 1, that the speaker has finished</b>, worked out on the same
+    /// audio while it is transcribed. It is null when this daemon gives none: no model, a pass that
+    /// failed, or a recognition that was not done. Null is never a verdict in either direction.
+    /// </para>
+    /// <para>
+    /// A daemon that predates the message drops it and the call answers <b>Failed</b> after the usual wait;
+    /// <see cref="SpeechStatus.Turn"/> says beforehand whether the lane is there.
+    /// </para>
+    /// </remarks>
+    public async Task<(SpeechProtocol.Outcome Outcome, string Text, double? EndOfTurn)> TranscribeJudgedAsync(
+        byte[] pcm16k, string vocabulary = "", bool ifIdle = false, CancellationToken ct = default)
+    {
+        (SpeechProtocol.Outcome outcome, byte[] payload) = await AskAsync(
+            SpeechProtocol.Kind.Judge,
+            id => SpeechProtocol.Judge(id, ifIdle, vocabulary, pcm16k),
+            AnswerWithin, ct).ConfigureAwait(false);
+
+        if (outcome != SpeechProtocol.Outcome.Done) return (outcome, string.Empty, null);
+
+        (_, SpeechProtocol.Outcome said, double? endOfTurn, string text) = SpeechProtocol.ReadJudged(payload);
+        return (said, text, endOfTurn);
+    }
+
+    /// <summary>
     /// Looks through a few seconds of somebody talking — 16kHz mono signed 16-bit PCM — for what was
     /// said and when. Never waits for the recogniser.
     /// </summary>

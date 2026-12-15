@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 #
-# fetch-models.sh — put the two models this daemon is for into place.
+# fetch-models.sh — put the models this daemon is for into place.
 #
 #   ./deploy/fetch-models.sh          # fetch what is missing, verify what is there
 #
-# One to hear with (whisper) and one to speak with (kokoro), 813MB together. They live in the unit's
+# One to hear with (whisper), one to speak with (kokoro) and one to tell whether a turn is finished
+# (Smart Turn, fp32), 846MB together. They live in the unit's
 # StateDirectory rather than the install prefix, because deploy.sh syncs that prefix with
 # `rsync --delete` and these must survive a deploy.
 #
 # This script is the single declaration of what those files are — their URLs and their digests. It
 # is called by deploy/setup.sh on a development host, and installed as
-# /usr/bin/tks-voice-fetch-models on a packaged one; packaging/models/PKGBUILD greps the six
+# /usr/bin/tks-voice-fetch-models on a packaged one; packaging/models/PKGBUILD greps the nine
 # assignments below and hands them to makepkg as its source array. Every path to a model therefore
 # reads the same URLs against the same digests, and there is no second copy to drift.
 #
-# Those six lines are parsed as text. Keep them one plain `NAME=value` per line at the start of a
+# Those nine lines are parsed as text. Keep them one plain `NAME=value` per line at the start of a
 # line — a continuation, an export or an `if` around one leaves the PKGBUILD's source array empty,
 # which fails its build rather than packaging something else.
 #
@@ -35,6 +36,13 @@ RECOGNITION_MODEL_SHA256="c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1
 SYNTHESIS_MODEL_NAME="kokoro.onnx"
 SYNTHESIS_MODEL_URL="https://github.com/Lyrcaxis/KokoroSharpBinaries/releases/download/v2.0.0/${SYNTHESIS_MODEL_NAME}"
 SYNTHESIS_MODEL_SHA256="0cfd5e79aab70a3d8c1a57dc639835110ddb32c9f5ff4fdd1f4db202ea43bb05"
+
+# Smart Turn v3.2 from the official pipecat-ai/smart-turn-v3 repository at a fixed revision, BSD-2-Clause
+# (stated on the model card). The file's name says gpu and it is the fp32 build, which is the one this
+# daemon runs on the processor: the int8 build gives different verdicts on different runtimes.
+TURN_MODEL_NAME="smart-turn-v3.2-gpu.onnx"
+TURN_MODEL_URL="https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/${TURN_MODEL_NAME}"
+TURN_MODEL_SHA256="ab8dc64b88713f90b571c15b714bd1330e6c883cad8763dacf65c9376dc539be"
 
 # Standalone rather than sourced from deploy-common.sh: a packaged node has no deploy/ directory.
 log()  { printf '\033[1;34m>> %s\033[0m\n' "$*"; }
@@ -100,10 +108,11 @@ fi
 
 fetch_model "hearing"  "$RECOGNITION_MODEL_NAME" "$RECOGNITION_MODEL_URL" "$RECOGNITION_MODEL_SHA256" "488MB"
 fetch_model "speaking" "$SYNTHESIS_MODEL_NAME"   "$SYNTHESIS_MODEL_URL"   "$SYNTHESIS_MODEL_SHA256"   "325MB"
+fetch_model "end-of-turn" "$TURN_MODEL_NAME"     "$TURN_MODEL_URL"        "$TURN_MODEL_SHA256"        "32MB"
 
 # Root fetching on behalf of the service account leaves files it owns; the daemon reads them as
 # MODEL_OWNER and would find them unreadable if the mode were tighter than this.
 if [[ "$(id -u)" -eq 0 ]]; then
     chown "${MODEL_OWNER}:${MODEL_OWNER}" "${MODEL_DIR}/${RECOGNITION_MODEL_NAME}" \
-        "${MODEL_DIR}/${SYNTHESIS_MODEL_NAME}" 2> /dev/null || true
+        "${MODEL_DIR}/${SYNTHESIS_MODEL_NAME}" "${MODEL_DIR}/${TURN_MODEL_NAME}" 2> /dev/null || true
 fi

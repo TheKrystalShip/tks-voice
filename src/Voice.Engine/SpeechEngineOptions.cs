@@ -105,6 +105,21 @@ public sealed class SpeechEngineOptions
     public string NativeLibraryPath { get; set; } = string.Empty;
 
     /// <summary>
+    /// Smart Turn's model, the fp32 build, or empty for a daemon that gives no end-of-turn verdict.
+    /// </summary>
+    /// <remarks>
+    /// The int8 build is not an alternative: it gives different verdicts on different runtimes, so a
+    /// threshold chosen against it does not carry from one host to another.
+    /// </remarks>
+    public string TurnModelPath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The intra-op threads the end-of-turn model runs on. It runs on the processor beside whisper, so
+    /// this is how much of the processor a verdict may take.
+    /// </summary>
+    public int TurnThreads { get; set; } = 2;
+
+    /// <summary>
     /// The Kokoro model used to synthesise speech. Ignored when the host registers no synthesiser.
     /// </summary>
     public string SpeechModelPath { get; set; } = string.Empty;

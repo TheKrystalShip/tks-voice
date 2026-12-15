@@ -275,4 +275,47 @@ public class SpeechProtocolTests
     [Fact]
     public void WakingCarriesNothingButItsId() =>
         SpeechProtocol.IdOf(SpeechProtocol.Wake(77)).Should().Be(77u);
+
+    [Fact]
+    public void AJudgeRequestIsATranscribeRequestOnTheWire()
+    {
+        // The same offsets, so the daemon reads both with one reader and a deployed Transcribe is
+        // untouched by the new message.
+        byte[] audio = [1, 2, 3, 4];
+
+        SpeechProtocol.Judge(9, true, "Ketchup", audio)
+            .Should().Equal(SpeechProtocol.Transcribe(9, true, "Ketchup", audio));
+    }
+
+    [Fact]
+    public void AJudgedAnswerCarriesTheProbabilityBesideTheText()
+    {
+        (uint id, SpeechProtocol.Outcome outcome, double? endOfTurn, string text) =
+            SpeechProtocol.ReadJudged(SpeechProtocol.Judged(5, SpeechProtocol.Outcome.Done, 0.8125, "start the server"));
+
+        id.Should().Be(5);
+        outcome.Should().Be(SpeechProtocol.Outcome.Done);
+        endOfTurn.Should().Be(0.8125);
+        text.Should().Be("start the server");
+    }
+
+    [Fact]
+    public void AJudgedAnswerWithNoVerdictSaysSoAndKeepsTheText()
+    {
+        (_, _, double? endOfTurn, string text) =
+            SpeechProtocol.ReadJudged(SpeechProtocol.Judged(5, SpeechProtocol.Outcome.Done, null, "um"));
+
+        endOfTurn.Should().BeNull();
+        text.Should().Be("um");
+    }
+
+    [Fact]
+    public void ATranscribedAnswerIsUnchanged()
+    {
+        // What a deployed client reads: id, outcome, text.
+        byte[] answer = SpeechProtocol.Transcribed(3, SpeechProtocol.Outcome.Done, "hello");
+
+        answer.Should().Equal([3, 0, 0, 0, 0, .. "hello"u8.ToArray()]);
+        SpeechProtocol.ReadTranscribed(answer).Text.Should().Be("hello");
+    }
 }

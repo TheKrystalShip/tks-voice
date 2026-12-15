@@ -8,6 +8,35 @@ A bracketed heading is the library release line, tagged `v<version>`. The daemon
 models package (`models-v`) are released on their own tags, and a heading prefixed with the package
 name belongs to that clock.
 
+## [3.1.0] - 2026-12-15
+
+### Added
+
+- `TheKrystalShip.Voice` 2.1.0: a recognition request may ask whether the speech is a finished turn.
+  `SpeechProtocol.Kind.Judge` (15) carries `Transcribe`'s payload and is answered with
+  `Kind.Judged` (16): id, outcome, a flag byte, the probability as a little-endian single, the text.
+  `SpeechClient.TranscribeJudgedAsync` returns the probability beside the text, null when the daemon gives
+  none. `SpeechStatus.Turn` (`turn.*` keys) reports the verdict lane. `Transcribe` and its answer are
+  unchanged.
+- `TheKrystalShip.Voice.Engine` 3.1.0: the end-of-turn verdict. Smart Turn v3.2 (fp32) runs through ONNX
+  Runtime on the processor, on `SpeechEngineOptions.TurnThreads` threads (default 2), while whisper
+  transcribes the same audio. `TurnModelPath` names the model; empty, or a missing file, is a daemon that
+  gives no verdict. The features are a port of the official extractor.
+
+## Daemon 2.1.0 - 2026-12-15
+
+### Added
+
+- The verdict, through the `Speech:TurnModelPath` and `Speech:TurnThreads` settings, and the status lane
+  `turn`.
+
+## Models 1.2.0 - 2026-12-15
+
+### Added
+
+- Smart Turn v3.2, the fp32 build (`smart-turn-v3.2-gpu.onnx`), from `pipecat-ai/smart-turn-v3` at a fixed
+  revision, BSD-2-Clause. Its licence text ships beside whisper.cpp's.
+
 ## [3.0.0] - 2026-11-07
 
 ### Changed

@@ -24,6 +24,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Public-domain audio (a LibriVox reading) and the official extractor's values for it. -->
+    <Content Include="Fixtures/**/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/Voice/TheKrystalShip.Voice.csproj" />
     <ProjectReference Include="../../src/Voice.Engine/TheKrystalShip.Voice.Engine.csproj" />
     <ProjectReference Include="../../src/Voice.Engine.Kokoro/TheKrystalShip.Voice.Engine.Kokoro.csproj" />

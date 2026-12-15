@@ -90,8 +90,8 @@ health_probe() {
 # the units are live; deploy.sh never does. Keep it idempotent — setup.sh is re-runnable. Use
 # "$SUDO" for privileged steps.
 #
-# The two models this daemon is for — one to hear with, one to speak with. Together they are 813MB.
-# TKS_SPEECH_MODELS=0 skips both; re-running this script after setting it to 1 fetches them.
+# The models this daemon is for — one to hear with, one to speak with, one to tell a finished turn. Together they are 846MB.
+# TKS_SPEECH_MODELS=0 skips all; re-running this script after setting it to 1 fetches them.
 #
 # The directory is created here rather than in fetch-models.sh, because only setup.sh knows which
 # account this host deploys as — the fetcher runs on a node as root and gives it to `kgsm`.

@@ -7,6 +7,12 @@
     "ModelPath": "/var/lib/tks-voice/models/ggml-small.en.bin",
     "UseGpu": true,
 
+    // Smart Turn's fp32 model: a recognition request may ask whether the turn is finished, and the
+    // verdict is worked out on the processor beside whisper, on this many threads. A missing file is a
+    // daemon that gives no verdict. The int8 build is not used: its verdicts differ between runtimes.
+    "TurnModelPath": "/var/lib/tks-voice/models/smart-turn-v3.2-gpu.onnx",
+    "TurnThreads": 2,
+
     "SpeechModelPath": "/var/lib/tks-voice/models/kokoro.onnx",
     "SpeakUseGpu": true,
 

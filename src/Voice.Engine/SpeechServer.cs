@@ -118,6 +118,7 @@ public sealed class SpeechServer(
 
     private long _nextSurface;
     private SpeechRecogniser? _ears;
+    private TurnVerdict? _turn;
     private ISynthesiser? _mouth;
     private string _voice = options.Voice;
     private DateTimeOffset _lastAsked = DateTimeOffset.UtcNow;
@@ -169,6 +170,7 @@ public sealed class SpeechServer(
         await watching;
 
         _ears?.Dispose();
+        _turn?.Dispose();
         _mouth?.Dispose();
     }
 
@@ -313,6 +315,41 @@ public sealed class SpeechServer(
 
                     await SendAsync(stream, writing, SpeechProtocol.Kind.Transcribed,
                         SpeechProtocol.Transcribed(id, outcome, text), ct);
+                    break;
+                }
+
+                case SpeechProtocol.Kind.Judge:
+                {
+                    (uint id, bool ifIdle, string vocabulary, byte[] audio) =
+                        SpeechProtocol.ReadTranscribe(payload);
+
+                    (SpeechProtocol.Outcome outcome, string text) = (SpeechProtocol.Outcome.Busy, string.Empty);
+                    double? endOfTurn = null;
+
+                    await _card.RunAsync("transcribe", async token =>
+                    {
+                        await LoadedAsync(token);
+                        if (_ears is null)
+                        {
+                            outcome = SpeechProtocol.Outcome.Unavailable;
+                            return;
+                        }
+
+                        // The verdict is worked out on the processor while whisper reads the same audio,
+                        // so asking for it adds none of its own time to the answer.
+                        TurnVerdict? turn = _turn;
+                        Task<double?> verdict = turn is { IsAvailable: true }
+                            ? Task.Run(() => turn.Judge(audio), token)
+                            : Task.FromResult<double?>(null);
+
+                        (outcome, text) = await _ears.ReadAsync(audio, vocabulary, ifIdle, token);
+
+                        double? probability = await verdict;
+                        if (outcome == SpeechProtocol.Outcome.Done) endOfTurn = probability;
+                    }, ct);
+
+                    await SendAsync(stream, writing, SpeechProtocol.Kind.Judged,
+                        SpeechProtocol.Judged(id, outcome, endOfTurn, text), ct);
                     break;
                 }
 
@@ -567,8 +604,10 @@ public sealed class SpeechServer(
         await _card.DrainAsync(() =>
         {
             _ears?.Dispose();
+            _turn?.Dispose();
             _mouth?.Dispose();
             _ears = null;
+            _turn = null;
             _mouth = null;
             _loadedAt = null;
             return Task.CompletedTask;
@@ -597,9 +636,14 @@ public sealed class SpeechServer(
             // answer for a host that cannot speak, so nothing above this notices which kind of host
             // it is talking to.
             ISynthesiser? mouth = synthesis?.Create(options, _voice, logger);
+
+            // The end-of-turn model is optional and rides on the processor: a host without it recognises
+            // as it always has and gives no verdict.
+            var turn = new TurnVerdict(options.TurnModelPath, options.TurnThreads, logger);
             timer.Stop();
 
             _mouth = mouth;
+            _turn = turn;
             _ears = ears;
             _loadMilliseconds = (int)timer.ElapsedMilliseconds;
             _loadedAt = DateTimeOffset.UtcNow;
@@ -695,6 +739,7 @@ public sealed class SpeechServer(
         // be reported as present or missing before anything has needed it.
         Hearing = _ears?.Reported() ?? Waiting(options.ModelPath),
         Scanning = _ears?.ReportedScanning() ?? Waiting(options.ModelPath),
+        Turn = _turn?.Reported() ?? Waiting(options.TurnModelPath),
         Speaking = _mouth?.Reported() ?? Waiting(options.SpeechModelPath),
     };
 

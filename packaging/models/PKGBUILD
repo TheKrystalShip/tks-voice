@@ -2,14 +2,14 @@
 #
 # Build from this directory:  cd packaging/models && makepkg
 #
-# The two models the speech daemon is for — one to hear with (whisper small.en, 488MB) and one to
-# speak with (kokoro v1.0, 325MB) — fetched from their upstreams and shipped byte-for-byte. A
+# The models the speech daemon is for — one to hear with (whisper small.en, 488MB), one to speak with
+# (kokoro v1.0, 325MB) and one to tell whether a turn is finished (Smart Turn v3.2 fp32, 32MB) — fetched from their upstreams and shipped byte-for-byte. A
 # speech-capable node gets every byte it needs inside the pacman transaction and reaches out for
 # nothing afterwards, which is what makes installing one an offline-deterministic operation.
 #
 # Its own package, its own directory and its own version, because the weights and the daemon move on
 # different clocks. A model file that has not changed in a year has no reason to be re-downloaded
-# because the daemon gained a log line, and one package carrying both would put 813MB of release
+# because the daemon gained a log line, and one package carrying both would put 846MB of release
 # asset behind every version bump. pkgver moves here when a URL or a digest below or the package name moves, and at no
 # other time — it is on the `models-v` tag prefix and never matches the daemon's.
 #
@@ -20,17 +20,19 @@
 # package() copies them into place.
 
 pkgname=tks-voice-models
-pkgver=1.1.0
+pkgver=1.2.0
 pkgrel=1
-pkgdesc="Speech models for tks-voice — whisper small.en to hear with, kokoro to speak with"
+pkgdesc="Speech models for tks-voice — whisper small.en to hear with, kokoro to speak with, Smart Turn to tell a finished turn"
 arch=('any')
 url="https://github.com/TheKrystalShip/tks-voice"
 # Not this project's GPL. These are third-party weights carrying their own upstream terms — the
 # whisper.cpp ggml conversions are MIT, Kokoro-82M is Apache-2.0 — and no line of this project is in
 # the package, so none of this project's licensing travels with it. The MIT text names a copyright
 # holder, so it cannot come from a shared pool and is fetched and shipped below; Apache-2.0 is
-# declared by Kokoro-82M's model card, which publishes no file to ship.
-license=('MIT' 'Apache-2.0')
+# declared by Kokoro-82M's model card, which publishes no file to ship. Smart Turn is BSD-2-Clause,
+# stated on its model card; its repository publishes no licence file, so the text is taken from the
+# project's own repository at a commit.
+license=('MIT' 'Apache-2.0' 'BSD-2-Clause')
 # !debug for the same reason as every other package here: a private fleet, not a distro archive.
 # !strip because the payload is two opaque binaries and the strip pass has nothing to find in them.
 options=('!debug' '!strip')
@@ -43,7 +45,7 @@ _modeldir=/var/lib/tks-voice/models
 # --printsrcinfo` prints what this resolves to. A grep that matches nothing leaves the arrays empty
 # and makepkg refuses to build, so a rename in that script fails this closed rather than quietly
 # packaging something else.
-eval "$(grep -E '^(RECOGNITION|SYNTHESIS)_MODEL_(NAME|URL|SHA256)=' \
+eval "$(grep -E '^(RECOGNITION|SYNTHESIS|TURN)_MODEL_(NAME|URL|SHA256)=' \
     "${startdir}/../../deploy/fetch-models.sh")"
 
 # The third source is whisper.cpp's own MIT text, taken at a tag rather than a branch so the bytes
@@ -51,18 +53,24 @@ eval "$(grep -E '^(RECOGNITION|SYNTHESIS)_MODEL_(NAME|URL|SHA256)=' \
 # fetch-models.sh fetches models, not paperwork.
 _license_url="https://raw.githubusercontent.com/ggerganov/whisper.cpp/v1.7.4/LICENSE"
 
-source=("$RECOGNITION_MODEL_URL" "$SYNTHESIS_MODEL_URL" "whisper.cpp-LICENSE::${_license_url}")
+_turn_license_url="https://raw.githubusercontent.com/pipecat-ai/smart-turn/4e12f2bbef04e47c348836f57100885f6973a5ae/LICENSE"
+
+source=("$RECOGNITION_MODEL_URL" "$SYNTHESIS_MODEL_URL" "$TURN_MODEL_URL"
+        "whisper.cpp-LICENSE::${_license_url}"
+        "smart-turn-LICENSE::${_turn_license_url}")
 sha256sums=("$RECOGNITION_MODEL_SHA256"
             "$SYNTHESIS_MODEL_SHA256"
-            'e562a2ddfaf8280537795ac5ecd34e3012b6582a147ef69ba6a6a5c08c84757d')
+            "$TURN_MODEL_SHA256"
+            'e562a2ddfaf8280537795ac5ecd34e3012b6582a147ef69ba6a6a5c08c84757d'
+            '0d66364067f678c08586ebb60a16a2aed4fa081ec11057df35585759ce0e774f')
 
 # Neither file is an archive, but what gets unpacked is decided by `file` rather than by the
 # extension — so say it, because an "extracted" model leaves package() with nothing to install.
-noextract=("$RECOGNITION_MODEL_NAME" "$SYNTHESIS_MODEL_NAME")
+noextract=("$RECOGNITION_MODEL_NAME" "$SYNTHESIS_MODEL_NAME" "$TURN_MODEL_NAME")
 
 package() {
     # The unit's StateDirectory, which is where the daemon looks and where these have to live: the
-    # install prefix is synced with `rsync --delete`, and 813MB cannot survive a deploy there.
+    # install prefix is synced with `rsync --delete`, and 846MB cannot survive a deploy there.
     #
     # Root-owned 0644. The daemon runs as kgsm and only ever reads them, so world-readable is the
     # whole permission this needs and no account has to exist for the files to land — a package can
@@ -76,7 +84,11 @@ package() {
         "${pkgdir}${_modeldir}/${RECOGNITION_MODEL_NAME}"
     install -Dm644 "${srcdir}/${SYNTHESIS_MODEL_NAME}" \
         "${pkgdir}${_modeldir}/${SYNTHESIS_MODEL_NAME}"
+    install -Dm644 "${srcdir}/${TURN_MODEL_NAME}" \
+        "${pkgdir}${_modeldir}/${TURN_MODEL_NAME}"
 
     install -Dm644 "${srcdir}/whisper.cpp-LICENSE" \
         "${pkgdir}/usr/share/licenses/${pkgname}/whisper.cpp-LICENSE"
+    install -Dm644 "${srcdir}/smart-turn-LICENSE" \
+        "${pkgdir}/usr/share/licenses/${pkgname}/smart-turn-LICENSE"
 }

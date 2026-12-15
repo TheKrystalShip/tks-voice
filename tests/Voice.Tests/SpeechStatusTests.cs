@@ -123,4 +123,24 @@ public class SpeechStatusTests
 
         lane.RealtimeFactor.Should().BeApproximately(20, 0.001);
     }
+
+    [Fact]
+    public void TheVerdictLaneSurvivesTheReport()
+    {
+        var status = new SpeechStatus
+        {
+            Turn = new SpeechLane { Available = true, Model = "smart-turn-v3.2-gpu.onnx", Runtime = "cpu", Done = 3 },
+        };
+
+        SpeechStatus read = SpeechStatus.Parse(status.ToText());
+
+        read.Turn.Available.Should().BeTrue();
+        read.Turn.Runtime.Should().Be("cpu");
+        read.Turn.Done.Should().Be(3);
+        read.Hearing.Available.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ADaemonThatPredatesTheVerdictLaneReadsAsGivingNone() =>
+        SpeechStatus.Parse("hear.available=true\n").Turn.Available.Should().BeFalse();
 }

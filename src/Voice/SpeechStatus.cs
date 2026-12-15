@@ -100,6 +100,17 @@ public sealed record SpeechStatus
     /// </remarks>
     public SpeechLane Scanning { get; init; } = new();
 
+    /// <summary>
+    /// The end-of-turn verdict — audio in, the probability that the turn is finished out.
+    /// </summary>
+    /// <remarks>
+    /// <b><see cref="SpeechLane.Available"/> is what a client reads to learn whether this daemon gives a
+    /// verdict.</b> It is false until the models are loaded, and stays false on a daemon with no model or
+    /// one that predates the lane. It runs on the processor, so <see cref="SpeechLane.Runtime"/> is
+    /// <c>cpu</c> when it is loaded.
+    /// </remarks>
+    public SpeechLane Turn { get; init; } = new();
+
     /// <summary>Synthesis — words in, audio out.</summary>
     public SpeechLane Speaking { get; init; } = new();
 
@@ -135,6 +146,7 @@ public sealed record SpeechStatus
 
         Hearing.Write(text, "hear");
         Scanning.Write(text, "scan");
+        Turn.Write(text, "turn");
         Speaking.Write(text, "speak");
 
         return text.ToString();
@@ -146,6 +158,7 @@ public sealed record SpeechStatus
         var surfaces = new List<string>();
         var hearing = new SpeechLane.Builder();
         var scanning = new SpeechLane.Builder();
+        var turn = new SpeechLane.Builder();
         var speaking = new SpeechLane.Builder();
         var status = new SpeechStatus();
 
@@ -166,6 +179,12 @@ public sealed record SpeechStatus
             if (key.StartsWith("scan.", StringComparison.Ordinal))
             {
                 scanning.Take(key[5..], value);
+                continue;
+            }
+
+            if (key.StartsWith("turn.", StringComparison.Ordinal))
+            {
+                turn.Take(key[5..], value);
                 continue;
             }
 
@@ -196,6 +215,7 @@ public sealed record SpeechStatus
             Surfaces = surfaces,
             Hearing = hearing.Built(),
             Scanning = scanning.Built(),
+            Turn = turn.Built(),
             Speaking = speaking.Built(),
         };
     }
@@ -244,7 +264,7 @@ public sealed record SpeechStatus
 }
 
 /// <summary>
-/// One lane of the engine — hearing, scanning or speaking — and how it has been getting on.
+/// One lane of the engine — hearing, scanning, the end-of-turn verdict or speaking — and how it has been getting on.
 /// </summary>
 /// <remarks>
 /// <para>

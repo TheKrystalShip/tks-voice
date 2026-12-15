@@ -19,14 +19,14 @@
 # Framework-dependent, so it declares the .NET runtime — Microsoft.NETCore.App, not ASP.NET: this
 # daemon serves a unix socket with hand-rolled framing and hosts no web stack.
 #
-# The two models (813MB) are their own package, tks-voice-models, depended on here — so installing
+# The models (846MB) are their own package, tks-voice-models, depended on here — so installing
 # this brings everything it needs to hear and speak and nothing has to reach out afterwards. They are
 # packaged separately because the weights and the daemon move on different clocks: files that never
 # change have no business being a gigabyte of release asset behind every version bump. Their PKGBUILD
 # is packaging/models/, with its own version.
 
 pkgname=tks-voice
-pkgver=2.0.0
+pkgver=2.1.0
 pkgrel=1
 pkgdesc="TheKrystalShip voice service — recognition and synthesis for the assistant harness and every other surface"
 arch=('x86_64')
@@ -44,7 +44,7 @@ options=('!debug' '!strip')
 # libgomp is not optional and not the GPU's: whisper's CPU backend (libggml-cpu-whisper.so) links
 # it, and that backend is what every host without a usable card hears on.
 #
-# tks-voice-models carries the 813MB this daemon is mute without. A hard dependency because a host
+# tks-voice-models carries the 846MB this daemon is mute without. A hard dependency because a host
 # that can neither hear nor speak is not a degraded speech service, it is no speech service.
 #
 # curl and coreutils are tks-voice-fetch-models' rather than the daemon's — it verifies and repairs
@@ -118,7 +118,7 @@ package() {
     # its URLs and digests out of — so a node, a development host and the models package all put the
     # same bytes in the same place. On a packaged host it is the repair tool: it checks what is in
     # the model directory, replaces a file that does not match its digest, and fetches into a
-    # MODEL_DIR elsewhere for a host that keeps 813MB on other storage.
+    # MODEL_DIR elsewhere for a host that keeps 846MB on other storage.
     install -Dm755 "${repo}/deploy/fetch-models.sh" \
         "${pkgdir}/usr/bin/tks-voice-fetch-models"
 

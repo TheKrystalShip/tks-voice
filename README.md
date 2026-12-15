@@ -9,7 +9,7 @@ and the daemon that serves it.
 | `TheKrystalShip.Voice.Engine` | NuGet. The daemon's working half: the socket server and the whisper recogniser. What a host embeds. |
 | `TheKrystalShip.Voice.Engine.Kokoro` | NuGet. Kokoro synthesis, registered by a host that answers out loud. |
 | `tks-voice` | The daemon: the engine, Kokoro and the natives, published as one framework-dependent single-file binary and run by systemd on a socket. |
-| `tks-voice-models` | The two model files the daemon loads, packaged on their own clock. |
+| `tks-voice-models` | The model files the daemon loads, packaged on their own clock. |
 
 The libraries are released on the `v` tag line and published as NuGet packages. The daemon is
 released on `daemon-v`, the models on `models-v`; each is a pacman package.
@@ -138,6 +138,24 @@ the time of every token (`SpeechScan`), which says where to start listening from
   scanning is the one scan already running.
 - **The status report carries it as its own lane**, `scan.*`, where turned-away scans are counted
   as rejected: that is the lane giving way, not failing.
+
+## The end-of-turn verdict
+
+A recognition request sent as `Judge` (the bytes of `Transcribe`) is answered as `Judged`: the text, and the
+probability that the speaker has finished, from Smart Turn v3.2.
+
+- **The fp32 model on the processor, beside whisper.** `Speech:TurnModelPath` names it and `Speech:TurnThreads`
+  (default 2) sizes it. The int8 build gives different verdicts on different runtimes and is not used. The
+  model is BSD-2-Clause, stated on its model card.
+- **The features are the official extractor's**, ported to C# (`TurnFeatures`): the last 8 s, zero-padded in
+  front, normalised over the whole window, as Whisper's 80-band log-mel. The tests hold them to reference
+  values made by the official extractor from public-domain audio.
+- **One session, loaded with the models and shared.** The verdict is worked out while whisper transcribes the
+  same audio and adds no time of its own. Model and natives load only on the first request.
+- **An absence is never a guess.** No model, or a failed pass, answers the text with no probability; the
+  status lane `turn` says whether the daemon gives a verdict at all.
+- **`TURN_MEASURE=1`** runs `TurnMeasurement`, which writes the features and probability for a directory of
+  WAV files so they can be held against the official ones.
 
 ## Sharing the card
 

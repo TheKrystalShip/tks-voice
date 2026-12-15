@@ -15,7 +15,7 @@ dotnet test  tks-voice.slnx -c Release          # hermetic; no models, no card, 
 dotnet publish src/Daemon/tks-voice.csproj -c Release -r linux-x64 -o artifacts/publish
 /opt/tks-voice/tks-voice --voices              # what this host can say (activates the daemon; loads no model)
 
-./deploy/setup.sh     # ONCE per host. Asks for sudo. Fetches the two models.
+./deploy/setup.sh     # ONCE per host. Asks for sudo. Fetches the models.
 ./deploy/deploy.sh    # every deploy. NO sudo, NO prompts.
 ```
 

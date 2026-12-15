@@ -25,7 +25,7 @@ post_install() {
 
   tks-voice-fetch-models is the repair and relocation tool: it verifies the models, replaces one
   that does not match its digest, and fetches into a MODEL_DIR of your choosing for a host that
-  keeps 813MB somewhere other than /var/lib.
+  keeps 846MB somewhere other than /var/lib.
 
 MSG
 }

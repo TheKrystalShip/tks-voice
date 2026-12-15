@@ -115,6 +115,28 @@ public static class SpeechProtocol
 
         /// <summary>The answer to <see cref="Scan"/>: the words, and when each was said.</summary>
         Scanned = 14,
+
+        /// <summary>
+        /// Read this audio, and say whether it is a finished turn.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The payload is <see cref="Transcribe"/>'s, byte for byte. A request for the verdict is its own
+        /// message rather than a flag on <see cref="Transcribe"/>, for the reason <see cref="SynthesizeAs"/>
+        /// is its own: deployed daemons read that message by offsets, and a shape that changed under them
+        /// would be misread rather than refused. A client that never asks for a verdict sends
+        /// <see cref="Transcribe"/> and is answered exactly as always.
+        /// </para>
+        /// <para>
+        /// The verdict is worked out on the same audio while the text is, and comes back with it. A daemon
+        /// that predates this message drops it, so a client asks only after <see cref="SpeechStatus.Turn"/>
+        /// says the lane is available.
+        /// </para>
+        /// </remarks>
+        Judge = 15,
+
+        /// <summary>The answer to <see cref="Judge"/>: the words, and the probability the turn is finished.</summary>
+        Judged = 16,
     }
 
     /// <summary>
@@ -265,6 +287,41 @@ public static class SpeechProtocol
 
     public static (uint Id, Outcome Outcome, string Text) ReadTranscribed(byte[] payload) =>
         (IdOf(payload), (Outcome)payload[4], Encoding.UTF8.GetString(payload, 5, payload.Length - 5));
+
+    /// <summary>
+    /// A <see cref="Kind.Judge"/> request. The same shape as <see cref="Transcribe"/>, read with
+    /// <see cref="ReadTranscribe"/>.
+    /// </summary>
+    public static byte[] Judge(uint id, bool ifIdle, string vocabulary, byte[] audio) =>
+        Transcribe(id, ifIdle, vocabulary, audio);
+
+    /// <summary>
+    /// A <see cref="Kind.Judged"/> answer: the id, the outcome, a flag byte (1 when a probability
+    /// follows, 0 when this daemon has none to give), the probability as a little-endian single, then
+    /// the text.
+    /// </summary>
+    /// <remarks>
+    /// The four bytes of probability are present whether or not the flag is set, so the text always
+    /// starts at the same offset; with the flag clear they are zero and mean nothing.
+    /// </remarks>
+    public static byte[] Judged(uint id, Outcome outcome, double? endOfTurn, string text)
+    {
+        byte[] said = Encoding.UTF8.GetBytes(text);
+        byte[] payload = new byte[10 + said.Length];
+
+        BitConverter.TryWriteBytes(payload.AsSpan(0, 4), id);
+        payload[4] = (byte)outcome;
+        payload[5] = endOfTurn.HasValue ? (byte)1 : (byte)0;
+        BitConverter.TryWriteBytes(payload.AsSpan(6, 4), endOfTurn.HasValue ? (float)endOfTurn.Value : 0f);
+        said.CopyTo(payload, 10);
+
+        return payload;
+    }
+
+    public static (uint Id, Outcome Outcome, double? EndOfTurn, string Text) ReadJudged(byte[] payload) =>
+        (IdOf(payload), (Outcome)payload[4],
+         payload[5] == 1 ? BitConverter.ToSingle(payload, 6) : null,
+         Encoding.UTF8.GetString(payload, 10, payload.Length - 10));
 
     public static byte[] Scan(uint id, byte[] audio)
     {

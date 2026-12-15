@@ -18,7 +18,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-# Runs as the deploying user: this daemon needs no privilege at all. It reads two model files and
+# Runs as the deploying user: this daemon needs no privilege at all. It reads its model files and
 # writes nothing but its own log. deploy/deploy.sh rewrites User=/Group= at install time.
 User=kgsm
 Group=kgsm
@@ -30,7 +30,7 @@ WorkingDirectory=/opt/tks-voice
 ExecStart=/opt/tks-voice/tks-voice
 
 # The models live here, outside the install prefix, because deploy.sh syncs that prefix with
-# `rsync --delete` and these are 813MB that must survive a deploy. systemd creates the directory
+# `rsync --delete` and these are 846MB that must survive a deploy. systemd creates the directory
 # before the daemon starts; deploy/setup.sh fetches the models into it.
 StateDirectory=tks-voice
 StateDirectoryMode=0755

@@ -29,6 +29,17 @@ internal sealed class SpeechOptions
     /// </summary>
     public bool UseGpu { get; set; } = true;
 
+    /// <summary>
+    /// Smart Turn's fp32 model, which answers a recognition request that asks whether the turn is
+    /// finished. Empty, or a missing file, is a daemon that gives no verdict.
+    /// </summary>
+    public string TurnModelPath { get; set; } = "/var/lib/tks-voice/models/smart-turn-v3.2-gpu.onnx";
+
+    /// <summary>
+    /// How many threads the verdict runs on, on the processor beside whisper.
+    /// </summary>
+    public int TurnThreads { get; set; } = 2;
+
     /// <summary>The Kokoro model used to synthesise speech.</summary>
     public string SpeechModelPath { get; set; } = "/var/lib/tks-voice/models/kokoro.onnx";
 
@@ -102,6 +113,8 @@ internal sealed class SpeechOptions
     {
         ModelPath = ModelPath,
         UseGpu = UseGpu,
+        TurnModelPath = TurnModelPath,
+        TurnThreads = TurnThreads,
         SpeechModelPath = SpeechModelPath,
         SpeakUseGpu = SpeakUseGpu,
 

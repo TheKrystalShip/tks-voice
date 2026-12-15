@@ -44,6 +44,8 @@ public class DaemonConfigurationTests
         {
             ModelPath = "/m/recognise.bin",
             UseGpu = false,
+            TurnModelPath = "/m/turn.onnx",
+            TurnThreads = 3,
             SpeechModelPath = "/m/speak.onnx",
             SpeakUseGpu = false,
             Voice = "bf_emma",
@@ -56,6 +58,8 @@ public class DaemonConfigurationTests
 
         engine.ModelPath.Should().Be("/m/recognise.bin");
         engine.UseGpu.Should().BeFalse();
+        engine.TurnModelPath.Should().Be("/m/turn.onnx");
+        engine.TurnThreads.Should().Be(3);
         engine.SpeechModelPath.Should().Be("/m/speak.onnx");
         engine.SpeakUseGpu.Should().BeFalse();
         engine.Voice.Should().Be("bf_emma");
@@ -89,6 +93,7 @@ public class DaemonConfigurationTests
         var options = new SpeechOptions();
         options.ModelPath.Should().StartWith(directory);
         options.SpeechModelPath.Should().StartWith(directory);
+        options.TurnModelPath.Should().StartWith(directory);
     }
 
     [Fact]

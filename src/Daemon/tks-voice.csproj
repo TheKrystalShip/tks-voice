@@ -12,7 +12,7 @@
 
     <!-- The daemon's own version clock, on the daemon-v tag prefix. The libraries beside it are NuGet
          packages on the v line and each carry a version of their own. -->
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
 
     <!-- Framework-dependent single-file deploy: the host has the .NET 10 runtime, so it is not
          bundled. The RID is supplied at publish time (deploy/deploy.sh passes -r linux-x64). -->
