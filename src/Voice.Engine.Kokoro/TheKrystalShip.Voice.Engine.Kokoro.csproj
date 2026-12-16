@@ -13,7 +13,7 @@
          to listen should not be carrying them. Registering this package IS how a host turns synthesis
          on; there is no setting. -->
     <PackageId>TheKrystalShip.Voice.Engine.Kokoro</PackageId>
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
     <Authors>Heisenberg</Authors>
     <Description>Kokoro speech synthesis for TheKrystalShip.Voice.Engine: registered by a host that answers out loud, and absent entirely from one that does not.</Description>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
@@ -25,6 +25,10 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Voice.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../Voice/TheKrystalShip.Voice.csproj" />

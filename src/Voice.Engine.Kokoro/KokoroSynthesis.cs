@@ -17,5 +17,12 @@ public sealed class KokoroSynthesis : ISynthesiserFactory
     /// <inheritdoc />
     public ISynthesiser Create(SpeechEngineOptions options, string voice, ILogger logger) =>
         new SpeechSynthesiser(
-            options.SpeechModelPath, options.SpeakUseGpu, voice, options.SpeechRate, logger);
+            options.SpeechModelPath, options.SpeakUseGpu, voice, options.SpeechRate, logger,
+            options.SpeakGpuMemoryMiB, options.SpeakSegmentTokens);
+
+    /// <inheritdoc/>
+    public ISynthesiser Create(SpeechEngineOptions options, string voice, ILogger logger, ICardTurn turn) =>
+        new SpeechSynthesiser(
+            options.SpeechModelPath, options.SpeakUseGpu, voice, options.SpeechRate, logger,
+            options.SpeakGpuMemoryMiB, options.SpeakSegmentTokens, turn);
 }

@@ -67,7 +67,7 @@ public sealed class SpeechSynthesiser : ISynthesiser
 
     private readonly ILogger _logger;
     private readonly SemaphoreSlim _one = new(1, 1);
-    private readonly KokoroWavSynthesizer? _synth;
+    private readonly KokoroSession? _synth;
 
     /// <summary>
     /// The voices read off disk so far, by name.
@@ -94,9 +94,15 @@ public sealed class SpeechSynthesiser : ISynthesiser
     /// </remarks>
     private readonly KokoroTTSPipelineConfig _pipeline;
 
+    private readonly ICardTurn? _turn;
+    private readonly int _segmentTokens;
+    private readonly int _gpuMemoryMiB;
+
     private bool _disposed;
 
-    public SpeechSynthesiser(string modelPath, bool useGpu, string warmVoice, int rate, ILogger logger)
+    public SpeechSynthesiser(
+        string modelPath, bool useGpu, string warmVoice, int rate, ILogger logger,
+        int gpuMemoryMiB = 0, int segmentTokens = KokoroSession.MaxTokens, ICardTurn? turn = null)
     {
         _logger = logger;
         _modelPath = modelPath ?? string.Empty;
@@ -110,7 +116,14 @@ public sealed class SpeechSynthesiser : ISynthesiser
                 "Speech: a speaking rate of {Asked}% is outside {Slowest}-{Fastest}% and has been read "
                 + "as {Used}%", rate, SpeechEngineOptions.SlowestRate, SpeechEngineOptions.FastestRate, clamped);
 
-        _pipeline = new KokoroTTSPipelineConfig { Speed = clamped / 100f };
+        _turn = turn;
+        _segmentTokens = Math.Clamp(segmentTokens, 1, KokoroSession.MaxTokens);
+        _gpuMemoryMiB = gpuMemoryMiB;
+        _pipeline = new KokoroTTSPipelineConfig
+        {
+            Speed = clamped / 100f,
+            SegmentationFunc = tokens => SegmentLimit.Split(tokens, _segmentTokens),
+        };
 
         if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
         {
@@ -181,19 +194,40 @@ public sealed class SpeechSynthesiser : ISynthesiser
     /// Opens the model on the card when asked, and on the processor when the card cannot be had.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// The card's allocator is set so the model holds its weights between sentences and a sentence's working
+    /// memory only while it runs: chunks are exactly as large as they are asked for, each run gives back the
+    /// chunks nothing holds (<see cref="KokoroSession"/>), and cuDNN picks its convolution algorithms by
+    /// heuristic with the smaller workspace, because its exhaustive search tries algorithms whose workspaces
+    /// are hundreds of megabytes for each new input length. <c>gpu_mem_limit</c> caps what the allocator can
+    /// hold, so a piece that needs more fails its request and leaves the card alone.
+    /// </para>
+    /// <para>
     /// The CUDA path needs cuDNN present, which is a heavier dependency than the cuBLAS recognition
     /// uses and is genuinely absent on plenty of hosts. Failing over rather than refusing is what keeps
     /// one binary correct on a node with a card and on one without — and the fallback is reported,
     /// because it is an eightfold difference and otherwise invisible.
+    /// </para>
     /// </remarks>
-    private (KokoroWavSynthesizer, string) Load(string model, bool useGpu)
+    private (KokoroSession, string) Load(string model, bool useGpu)
     {
         if (useGpu)
         {
             try
             {
-                var cuda = Microsoft.ML.OnnxRuntime.SessionOptions.MakeSessionOptionWithCudaProvider(0);
-                return (KokoroWavSynthesizer.LoadModel(model, cuda), "gpu");
+                var cuda = new Microsoft.ML.OnnxRuntime.SessionOptions();
+                using var cudaOptions = new Microsoft.ML.OnnxRuntime.OrtCUDAProviderOptions();
+                var provider = new Dictionary<string, string>
+                {
+                    ["device_id"] = "0",
+                    ["arena_extend_strategy"] = "kSameAsRequested",
+                    ["cudnn_conv_algo_search"] = "HEURISTIC",
+                    ["cudnn_conv_use_max_workspace"] = "0",
+                };
+                if (_gpuMemoryMiB > 0) provider["gpu_mem_limit"] = (_gpuMemoryMiB * 1024L * 1024L).ToString();
+                cudaOptions.UpdateOptions(provider);
+                cuda.AppendExecutionProvider_CUDA(cudaOptions);
+                return (new KokoroSession(model, cuda, shrinkGpuArena: true), "gpu");
             }
             catch (Exception ex)
             {
@@ -203,7 +237,7 @@ public sealed class SpeechSynthesiser : ISynthesiser
             }
         }
 
-        return (KokoroWavSynthesizer.LoadModel(model), "cpu");
+        return (new KokoroSession(model, new Microsoft.ML.OnnxRuntime.SessionOptions(), shrinkGpuArena: false), "cpu");
     }
 
     /// <summary>
@@ -276,7 +310,7 @@ public sealed class SpeechSynthesiser : ISynthesiser
         {
             // Synthesis is a blocking ONNX call, and this daemon's only other job is hearing: reading the
             // next sentence is happening on another thread and must not wait behind it.
-            byte[] mono24k = await Task.Run(() => _synth.Synthesize(text, voice, _pipeline), ct);
+            byte[] mono24k = await SpeakAsync(_synth, text, voice, ct);
 
             timer.Stop();
             double seconds = mono24k.Length / (24000.0 * 2);
@@ -305,6 +339,45 @@ public sealed class SpeechSynthesiser : ISynthesiser
         {
             _one.Release();
         }
+    }
+
+    /// <summary>
+    /// Runs the model over <paramref name="text"/> one piece at a time, each in its turn on the card.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A piece is the unit a recognition pass can wait behind: the working memory of a piece and of a
+    /// recognition pass are never held together, which is what lets the daemon's lease be sized for the
+    /// larger of the two. A sentence of several pieces lets a pass in between them.
+    /// </para>
+    /// <para>
+    /// The model is driven here rather than through KokoroSharp's engine, which runs its jobs on a thread
+    /// of its own where a failed inference is an unhandled exception that ends the process. Here a failure
+    /// belongs to the request that asked.
+    /// </para>
+    /// </remarks>
+    private async Task<byte[]> SpeakAsync(KokoroSession model, string text, KokoroVoice voice, CancellationToken ct)
+    {
+        int[] tokens = Tokenizer.Tokenize(text.Trim(), voice.GetLangCode(), _pipeline.PreprocessText);
+        float[,,] style = voice;
+        var audio = new List<byte>();
+
+        foreach (int[] segment in _pipeline.SegmentationFunc(tokens))
+        {
+            float[] samples;
+            using (_turn is null ? null : await _turn.EnterAsync(ct))
+                samples = await Task.Run(() => model.Infer(segment, style, _pipeline.Speed), ct);
+
+            audio.AddRange(KokoroPlayback.GetBytes(KokoroPlayback.PostProcessSamples(samples)));
+
+            if (segment.Length > 0 && Tokenizer.PunctuationTokens.Contains(segment[^1]))
+            {
+                float pause = _pipeline.SecondsOfPauseBetweenProperSegments[Tokenizer.TokenToChar[segment[^1]]];
+                audio.AddRange(KokoroPlayback.GetBytes(new float[(int)(pause * KokoroPlayback.waveFormat.SampleRate)]));
+            }
+        }
+
+        return [.. audio];
     }
 
     /// <summary>

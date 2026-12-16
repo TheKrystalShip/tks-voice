@@ -36,13 +36,16 @@ namespace TheKrystalShip.Voice.Engine;
 internal sealed class SpeechRecogniser : IDisposable
 {
     private readonly ILogger _logger;
-    private readonly RecognitionGate _gate = new();
+    private readonly RecognitionGate _gate;
+    private readonly bool _ownsGate;
     private readonly WhisperFactory? _factory;
     private readonly LaneTally _tally = new();
     private readonly LaneTally _scanTally = new();
     private readonly string _modelPath;
     private readonly int _audioContextFrames;
     private readonly int _scanAudioContextFrames;
+    private readonly bool _flashAttention;
+    private readonly CardRoom _room;
 
     private WhisperProcessor? _processor;
     private WhisperProcessor? _scanner;
@@ -56,8 +59,15 @@ internal sealed class SpeechRecogniser : IDisposable
         string nativeLibraryPath = "",
         IReadOnlyList<string>? accelerators = null,
         int audioContextFrames = 0,
-        int scanAudioContextFrames = 0)
+        int scanAudioContextFrames = 0,
+        bool flashAttention = true,
+        CardRoom? room = null,
+        RecognitionGate? gate = null)
     {
+        _gate = gate ?? new RecognitionGate();
+        _ownsGate = gate is null;
+        _flashAttention = flashAttention;
+        _room = room ?? CardRoom.OfTheDriver;
         _logger = logger;
         _modelPath = modelPath ?? string.Empty;
         _audioContextFrames = audioContextFrames;
@@ -131,7 +141,7 @@ internal sealed class SpeechRecogniser : IDisposable
         try
         {
             var timer = Stopwatch.StartNew();
-            _factory = WhisperFactory.FromPath(modelPath);
+            _factory = WhisperFactory.FromPath(modelPath, new WhisperFactoryOptions { UseFlashAttention = _flashAttention });
             _processor = Build(string.Empty);
             _scanner = _scanAudioContextFrames > 0 ? BuildScanner() : null;
             timer.Stop();
@@ -264,6 +274,12 @@ internal sealed class SpeechRecogniser : IDisposable
         _tally.Started();
         try
         {
+            if (!HasRoom())
+            {
+                _tally.Finished(SpeechProtocol.Outcome.Failed, (int)timer.ElapsedMilliseconds);
+                return (SpeechProtocol.Outcome.Failed, string.Empty);
+            }
+
             Prime(vocabulary);
             if (_processor is null)
             {
@@ -339,6 +355,12 @@ internal sealed class SpeechRecogniser : IDisposable
         _scanTally.Started();
         try
         {
+            if (!HasRoom())
+            {
+                _scanTally.Finished(SpeechProtocol.Outcome.Failed, (int)timer.ElapsedMilliseconds);
+                return (SpeechProtocol.Outcome.Failed, SpeechScan.Empty);
+            }
+
             using var wav = WavStream(pcm);
 
             var tokens = new List<SpokenToken>();
@@ -379,6 +401,20 @@ internal sealed class SpeechRecogniser : IDisposable
         {
             _gate.Leave();
         }
+    }
+
+    /// <summary>
+    /// Whether the card can give a pass its working memory. A pass that cannot get it ends the process, so
+    /// it is not started: the request fails and the daemon keeps serving.
+    /// </summary>
+    private bool HasRoom()
+    {
+        if (Runtime != "gpu" || _room.Enough(out int? free)) return true;
+
+        _logger.LogWarning(
+            "Speech: not reading — the card has {Free} MiB free and a pass takes {Needed} MiB. "
+            + "Something outside this daemon's share is holding the card.", free, _room.NeededMiB);
+        return false;
     }
 
     /// <summary>
@@ -500,6 +536,6 @@ internal sealed class SpeechRecogniser : IDisposable
         _processor?.Dispose();
         _scanner?.Dispose();
         _factory?.Dispose();
-        _gate.Dispose();
+        if (_ownsGate) _gate.Dispose();
     }
 }

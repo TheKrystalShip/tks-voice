@@ -120,12 +120,31 @@ public sealed class SpeechEngineOptions
     public int TurnThreads { get; set; } = 2;
 
     /// <summary>
+    /// Whether whisper computes attention in one fused pass. It leaves out the attention scores' intermediate
+    /// buffers, which are about a third of the video memory a recognition pass takes, and transcribes the
+    /// same words.
+    /// </summary>
+    public bool FlashAttention { get; set; } = true;
+
+    /// <summary>
     /// The Kokoro model used to synthesise speech. Ignored when the host registers no synthesiser.
     /// </summary>
     public string SpeechModelPath { get; set; } = string.Empty;
 
     /// <summary>Whether to synthesise on the graphics card, falling back to the processor.</summary>
     public bool SpeakUseGpu { get; set; } = true;
+
+    /// <summary>
+    /// The most video memory, in MiB, the synthesis model's allocator may hold: the weights and the working
+    /// space of the longest piece it is given. 0 leaves the provider's default, which grows without a cap. A piece that needs more fails its request.
+    /// </summary>
+    public int SpeakGpuMemoryMiB { get; set; } = 704;
+
+    /// <summary>
+    /// The most tokens in one piece of a sentence the synthesis model is given. A longer sentence is cut at
+    /// its strongest break below the limit, and the working space the model needs grows with the piece.
+    /// </summary>
+    public int SpeakSegmentTokens { get; set; } = 96;
 
     /// <summary>Which of Kokoro's voices this host speaks in.</summary>
     public string Voice { get; set; } = "af_heart";

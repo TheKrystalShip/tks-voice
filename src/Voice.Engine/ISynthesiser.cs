@@ -45,4 +45,11 @@ public interface ISynthesiserFactory
 {
     /// <summary>Loads a synthesiser. Called once, when the engine loads its models.</summary>
     ISynthesiser Create(SpeechEngineOptions options, string voice, ILogger logger);
+
+    /// <summary>
+    /// Loads a synthesiser that takes <paramref name="turn"/> for each pass it makes on the card. A factory
+    /// that does not use the card has nothing to take turns for, so the default ignores it.
+    /// </summary>
+    ISynthesiser Create(SpeechEngineOptions options, string voice, ILogger logger, ICardTurn turn) =>
+        Create(options, voice, logger);
 }

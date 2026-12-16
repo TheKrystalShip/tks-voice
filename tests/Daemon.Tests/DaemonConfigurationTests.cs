@@ -48,6 +48,9 @@ public class DaemonConfigurationTests
             TurnThreads = 3,
             SpeechModelPath = "/m/speak.onnx",
             SpeakUseGpu = false,
+            SpeakGpuMemoryMiB = 700,
+            SpeakSegmentTokens = 80,
+            FlashAttention = false,
             Voice = "bf_emma",
             SpeechRate = 120,
             IdleMinutes = 7,
@@ -62,6 +65,9 @@ public class DaemonConfigurationTests
         engine.TurnThreads.Should().Be(3);
         engine.SpeechModelPath.Should().Be("/m/speak.onnx");
         engine.SpeakUseGpu.Should().BeFalse();
+        engine.SpeakGpuMemoryMiB.Should().Be(700);
+        engine.SpeakSegmentTokens.Should().Be(80);
+        engine.FlashAttention.Should().BeFalse();
         engine.Voice.Should().Be("bf_emma");
         engine.SpeechRate.Should().Be(120);
         engine.IdleMinutes.Should().Be(7);
@@ -118,7 +124,7 @@ public class DaemonConfigurationTests
         var options = new SpeechOptions();
 
         options.GpuSocketPath.Should().Be("/run/tks-gpu/gpu.sock");
-        options.GpuBudgetMiB.Should().Be(1488);
+        options.GpuBudgetMiB.Should().Be(1648);
     }
 
     [Fact]

@@ -29,6 +29,9 @@ internal sealed class SpeechOptions
     /// </summary>
     public bool UseGpu { get; set; } = true;
 
+    /// <summary>Whether whisper computes attention in one fused pass, which takes a third less video memory.</summary>
+    public bool FlashAttention { get; set; } = true;
+
     /// <summary>
     /// Smart Turn's fp32 model, which answers a recognition request that asks whether the turn is
     /// finished. Empty, or a missing file, is a daemon that gives no verdict.
@@ -49,6 +52,19 @@ internal sealed class SpeechOptions
     /// its own.
     /// </summary>
     public bool SpeakUseGpu { get; set; } = true;
+
+    /// <summary>
+    /// The most video memory in MiB the synthesis model's allocator holds: its weights and the working
+    /// space of the longest piece it is given. A piece that needs more fails that one request. 0 is the
+    /// provider's own default, which grows without a cap.
+    /// </summary>
+    public int SpeakGpuMemoryMiB { get; set; } = 704;
+
+    /// <summary>
+    /// The most tokens in one piece of a sentence the synthesis model is given. The working space grows
+    /// with the piece, so this and <see cref="SpeakGpuMemoryMiB"/> are set together.
+    /// </summary>
+    public int SpeakSegmentTokens { get; set; } = 96;
 
     /// <summary>
     /// Which of Kokoro's voices this host speaks in. The first two letters are the accent and the
@@ -106,17 +122,20 @@ internal sealed class SpeechOptions
     /// The video memory in MiB the models need at their peak, recognising and speaking at the same
     /// time, measured on the card this daemon runs on. It is what the broker is asked to set aside.
     /// </summary>
-    public int GpuBudgetMiB { get; set; } = 1488;
+    public int GpuBudgetMiB { get; set; } = 1648;
 
     /// <summary>This host's settings as the engine reads them.</summary>
     public SpeechEngineOptions ForEngine() => new()
     {
         ModelPath = ModelPath,
         UseGpu = UseGpu,
+        FlashAttention = FlashAttention,
         TurnModelPath = TurnModelPath,
         TurnThreads = TurnThreads,
         SpeechModelPath = SpeechModelPath,
         SpeakUseGpu = SpeakUseGpu,
+        SpeakGpuMemoryMiB = SpeakGpuMemoryMiB,
+        SpeakSegmentTokens = SpeakSegmentTokens,
 
         Voice = Voice,
         SpeechRate = SpeechRate,

@@ -7,6 +7,10 @@
     "ModelPath": "/var/lib/tks-voice/models/ggml-small.en.bin",
     "UseGpu": true,
 
+    // Whisper computes attention in one fused pass: a third less video memory per recognition, the same
+    // words.
+    "FlashAttention": true,
+
     // Smart Turn's fp32 model: a recognition request may ask whether the turn is finished, and the
     // verdict is worked out on the processor beside whisper, on this many threads. A missing file is a
     // daemon that gives no verdict. The int8 build is not used: its verdicts differ between runtimes.
@@ -15,6 +19,15 @@
 
     "SpeechModelPath": "/var/lib/tks-voice/models/kokoro.onnx",
     "SpeakUseGpu": true,
+
+    // What keeps synthesis inside the lease. The model's allocator holds at most SpeakGpuMemoryMiB (its
+    // weights plus the working space of the longest piece), and a sentence longer than SpeakSegmentTokens
+    // is cut at its strongest break below that, because the working space grows with the piece. A piece
+    // that needs more than the allocator may hold fails its one request. Raise them together or not at
+    // all: a limit below what the pieces need fails every long sentence, and a limit well above it only
+    // lets the card be taken.
+    "SpeakGpuMemoryMiB": 704,
+    "SpeakSegmentTokens": 96,
 
     // The voice every surface on this host speaks in. Kokoro's best-graded voice, and the one thing
     // that makes an assistant sound the same in Discord as it does in a browser — surfaces ask for
@@ -46,8 +59,9 @@
     "GpuSocketPath": "/run/tks-gpu/gpu.sock",
 
     // The video memory in MiB the models need at their peak, recognising and speaking at the same
-    // time, measured on this card. It is what the broker is asked to set aside.
-    "GpuBudgetMiB": 1488
+    // time, measured on this card. It is what the broker is asked to set aside, and it matches the voice
+    // tenant's budget in tks-gpu's settings.
+    "GpuBudgetMiB": 1648
   },
 
   "Logging": {

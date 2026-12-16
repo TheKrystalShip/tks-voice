@@ -17,7 +17,7 @@ namespace TheKrystalShip.Voice.Engine;
 /// is, so serial is what this is.
 /// </para>
 /// </remarks>
-internal sealed class RecognitionGate : IDisposable
+internal sealed class RecognitionGate : ICardTurn, IDisposable
 {
     private readonly SemaphoreSlim _card = new(1, 1);
     private int _readsWaiting;
@@ -33,6 +33,26 @@ internal sealed class RecognitionGate : IDisposable
         finally
         {
             Interlocked.Decrement(ref _readsWaiting);
+        }
+    }
+
+    /// <summary>
+    /// Waits for the card on behalf of work that is neither a read nor a scan, which is neither ahead of a
+    /// scan nor behind one.
+    /// </summary>
+    public async Task<IDisposable> EnterAsync(CancellationToken cancellationToken)
+    {
+        await _card.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return new Turn(this);
+    }
+
+    private sealed class Turn(RecognitionGate gate) : IDisposable
+    {
+        private int _over;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _over, 1) == 0) gate.Leave();
         }
     }
 

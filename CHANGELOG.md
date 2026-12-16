@@ -8,6 +8,41 @@ A bracketed heading is the library release line, tagged `v<version>`. The daemon
 models package (`models-v`) are released on their own tags, and a heading prefixed with the package
 name belongs to that clock.
 
+## [3.2.0] - 2026-12-16
+
+### Added
+
+- `TheKrystalShip.Voice.Engine` 3.2.0: `ICardTurn`, who computes on the card now. The server hands one to the
+  recogniser and, through the new `ISynthesiserFactory.Create` overload (a default member, so existing
+  factories compile unchanged), to the synthesiser, and a recognition pass and a piece of synthesis take
+  turns instead of overlapping. `SpeechEngineOptions.FlashAttention` (default on) computes whisper's
+  attention in one fused pass, about a third less video memory per recognition for the same words.
+  `SpeakGpuMemoryMiB` and `SpeakSegmentTokens` are handed to the synthesiser.
+- `TheKrystalShip.Voice.Engine.Kokoro` 2.1.0: the synthesiser's CUDA allocator returns what a sentence took
+  when it ends, is capped at `SpeakGpuMemoryMiB` (default 704), and a sentence is cut into pieces of at most
+  `SpeakSegmentTokens` tokens (default 96) at its strongest break. Each piece takes its turn on the card.
+
+### Fixed
+
+- A recognition pass the card cannot hold ended the process with a segmentation fault: whisper returns a null
+  state when its buffers do not fit and Whisper.net hands it to the native pass. The pass is not started
+  when the driver reports less free memory than it takes, and answers `Failed`.
+- A failed synthesis ended the process: KokoroSharp ran the model on a worker thread of its own, where an
+  exception from the allocator is unhandled. The model runs on the request's thread, so the failure is that
+  request's and the daemon keeps serving.
+
+## Daemon 2.2.0 - 2026-12-16
+
+### Changed
+
+- The voice lease is 1,648 MiB (`Speech:GpuBudgetMiB`, matching tks-gpu 1.0.5). Recognising and speaking at
+  once peaked at 1,870 MiB before the bounds above and peaks at 1,556 MiB under a sustained mixed load with
+  them, against a lease of 1,488 MiB.
+
+### Added
+
+- The settings `FlashAttention`, `SpeakGpuMemoryMiB` and `SpeakSegmentTokens`.
+
 ## [3.1.0] - 2026-12-15
 
 ### Added

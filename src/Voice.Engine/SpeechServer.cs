@@ -43,6 +43,7 @@ public sealed class SpeechServer(
     ISpeechCard? card = null)
 {
     private readonly SemaphoreSlim _loading = new(1, 1);
+    private readonly RecognitionGate _cardTurn = new();
     private readonly CardGate _card = new(card ?? SoleOccupant.Instance);
     private CancellationTokenSource? _exit;
     private int _loadRequested;
@@ -172,6 +173,7 @@ public sealed class SpeechServer(
         _ears?.Dispose();
         _turn?.Dispose();
         _mouth?.Dispose();
+        _cardTurn.Dispose();
     }
 
     /// <summary>Reads one surface's requests until it goes away.</summary>
@@ -629,13 +631,14 @@ public sealed class SpeechServer(
             var timer = Stopwatch.StartNew();
             var ears = new SpeechRecogniser(
                 options.ModelPath, options.UseGpu, logger, options.NativeLibraryPath,
-                options.Accelerators, options.AudioContextFrames, options.ScanAudioContextFrames);
+                options.Accelerators, options.AudioContextFrames, options.ScanAudioContextFrames,
+                options.FlashAttention, gate: _cardTurn);
 
             // A host that does not answer out loud registered no synthesiser, so there is nothing
             // to load and nothing of one linked into the process. The protocol has always had an
             // answer for a host that cannot speak, so nothing above this notices which kind of host
             // it is talking to.
-            ISynthesiser? mouth = synthesis?.Create(options, _voice, logger);
+            ISynthesiser? mouth = synthesis?.Create(options, _voice, logger, _cardTurn);
 
             // The end-of-turn model is optional and rides on the processor: a host without it recognises
             // as it always has and gives no verdict.

@@ -53,6 +53,30 @@ cost appears on the first sentence synthesised, when cuDNN pages in its kernel l
 releases everything, so the models live where a process can end without taking a bot or a web API with it,
 and `Speech:IdleMinutes` is the only lever.
 
+## Video memory
+
+The daemon stays inside the lease it holds from `tks-gpu` (`Speech:GpuBudgetMiB`, which matches the `voice`
+tenant's budget in tks-gpu's settings). Three things bound it:
+
+- **One pass on the card at a time.** A recognition pass and a piece of synthesis each build working memory
+  and free it when they end, and the lease is sized for the larger of the two beside the loaded models.
+  `ICardTurn` (the `RecognitionGate`) is shared by the recogniser and the synthesiser, so the two interleave
+  at the grain of a pass and a piece and never hold their working memory together. Recognising while an
+  answer is spoken still happens: a read or a scan waits at most one piece, and a piece at most one pass.
+- **Synthesis returns what a sentence took.** ONNX Runtime's CUDA allocator otherwise grows to the longest
+  piece it was ever given and keeps it, which a long sentence takes past 500MB. Chunks are exactly the size
+  asked for (`kSameAsRequested`), every run gives back the chunks nothing holds, cuDNN chooses convolution
+  algorithms by heuristic with the small workspace, and `Speech:SpeakGpuMemoryMiB` caps what the allocator
+  can hold so a piece that needs more fails its request. `Speech:SpeakSegmentTokens` cuts a sentence into
+  pieces of at most that many tokens (at a sentence end, then a comma, then a word), because the working
+  memory grows with the piece. The model is driven on the request's own thread: KokoroSharp's engine runs
+  it on a thread of its own, where a failed inference is an unhandled exception that ends the process.
+- **Recognition is not started on a card that cannot hold it.** A pass builds its state when it starts,
+  about a quarter of a gigabyte with `Speech:FlashAttention` on (a third more without). When the card
+  cannot give it, whisper returns a null state and Whisper.net passes it to the native pass, which
+  dereferences it: a segmentation fault no managed code can catch. A pass starts only when the driver
+  reports the memory free (`CardRoom`), and otherwise answers `Failed`.
+
 ## The libraries
 
 - **`SpokenSentences`** cuts a reply into sentences for every surface. It takes a reply arriving token by
