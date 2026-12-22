@@ -137,6 +137,34 @@ public static class SpeechProtocol
 
         /// <summary>The answer to <see cref="Judge"/>: the words, and the probability the turn is finished.</summary>
         Judged = 16,
+
+        /// <summary>
+        /// Say these words, sending the audio as it is made.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The payload is <see cref="Synthesize"/>'s, byte for byte, and the answer is any number of
+        /// <see cref="SynthesizedChunk"/> messages. The audio is raw PCM: a container states its length
+        /// before its first sample, and here the length is not known until the last one.
+        /// </para>
+        /// <para>
+        /// A daemon that does not know this message drops it, so a client asks only after
+        /// <see cref="SpeechLane.Streams"/> says the speaking lane streams.
+        /// </para>
+        /// </remarks>
+        SynthesizeStream = 17,
+
+        /// <summary>One slice of the audio of a <see cref="SynthesizeStream"/>, or its end.</summary>
+        SynthesizedChunk = 18,
+
+        /// <summary>
+        /// Stop a <see cref="SynthesizeStream"/>: nobody is listening to it any more.
+        /// </summary>
+        /// <remarks>
+        /// Carries the id of the request it stops. Neither it nor the request it stopped is answered,
+        /// and one that names a request already finished does nothing.
+        /// </remarks>
+        Abandon = 19,
     }
 
     /// <summary>
@@ -454,6 +482,49 @@ public static class SpeechProtocol
 
     public static (uint Id, Outcome Outcome, byte[] Audio) ReadSynthesized(byte[] payload) =>
         (IdOf(payload), (Outcome)payload[4], payload[5..]);
+
+    /// <summary>
+    /// A <see cref="Kind.SynthesizeStream"/> request. The same shape as <see cref="Synthesize"/>, read with
+    /// <see cref="ReadSynthesize"/>.
+    /// </summary>
+    public static byte[] SynthesizeStream(uint id, string voice, string text) => Synthesize(id, voice, text);
+
+    /// <summary>
+    /// One slice of a stream: the id, its place counting from zero, a zero byte for the end flag, a zero
+    /// byte for the outcome, then the samples.
+    /// </summary>
+    public static byte[] SynthesizedChunk(uint id, int sequence, byte[] audio) =>
+        Chunk(id, sequence, last: false, Outcome.Done, audio);
+
+    /// <summary>
+    /// The end of a stream: the same layout with the end flag set, how it went, and no samples.
+    /// </summary>
+    /// <remarks>
+    /// The outcome is known only once the last sample is made, so audio already sent may be followed by
+    /// <see cref="Outcome.Failed"/>: what arrived is the start of the sentence and not all of it.
+    /// </remarks>
+    public static byte[] SynthesizedEnd(uint id, int sequence, Outcome outcome) =>
+        Chunk(id, sequence, last: true, outcome, []);
+
+    private static byte[] Chunk(uint id, int sequence, bool last, Outcome outcome, byte[] audio)
+    {
+        byte[] payload = new byte[10 + audio.Length];
+
+        BitConverter.TryWriteBytes(payload.AsSpan(0, 4), id);
+        BitConverter.TryWriteBytes(payload.AsSpan(4, 4), sequence);
+        payload[8] = last ? (byte)1 : (byte)0;
+        payload[9] = (byte)outcome;
+        audio.CopyTo(payload, 10);
+
+        return payload;
+    }
+
+    public static (uint Id, int Sequence, bool Last, Outcome Outcome, byte[] Audio) ReadSynthesizedChunk(
+        byte[] payload) =>
+        (IdOf(payload), BitConverter.ToInt32(payload, 4), payload[8] == 1, (Outcome)payload[9], payload[10..]);
+
+    /// <summary>Stops the stream with this id.</summary>
+    public static byte[] Abandon(uint id) => BitConverter.GetBytes(id);
 
     public static byte[] Voices(uint id) => BitConverter.GetBytes(id);
 

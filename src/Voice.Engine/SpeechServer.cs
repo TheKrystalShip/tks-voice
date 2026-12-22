@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Sockets;
+using System.Threading.Channels;
 
 using Microsoft.Extensions.Logging;
 
@@ -191,6 +192,7 @@ public sealed class SpeechServer(
         // up never has its request run later for nobody.
         using var connection = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var answering = new List<Task>();
+        var streams = new ConcurrentDictionary<uint, CancellationTokenSource>();
 
         long attached = Interlocked.Increment(ref _nextSurface);
         _surfaces[attached] = Attached(surface);
@@ -204,11 +206,41 @@ public sealed class SpeechServer(
 
                 if (frame is null) break;
 
+                (SpeechProtocol.Kind kind, byte[] payload) = frame.Value;
+                CancellationToken wanted = connection.Token;
+
+                // Both handled on the read loop, in the order they arrived: a stream is stoppable from the
+                // moment it is asked for, so a stop on its heels finds it whether or not it has started.
+                if (kind == SpeechProtocol.Kind.Abandon)
+                {
+                    // Whoever takes it out of the table is the one to dispose of it.
+                    if (streams.TryRemove(SpeechProtocol.IdOf(payload), out CancellationTokenSource? abandoned))
+                    {
+                        await abandoned.CancelAsync();
+                        abandoned.Dispose();
+                    }
+
+                    continue;
+                }
+
+                if (kind == SpeechProtocol.Kind.SynthesizeStream)
+                {
+                    var stoppable = CancellationTokenSource.CreateLinkedTokenSource(connection.Token);
+                    streams[SpeechProtocol.IdOf(payload)] = stoppable;
+                    wanted = stoppable.Token;
+                }
+
                 // Off the read loop: recognition and synthesis are both blocking work of hundreds of
                 // milliseconds, and answering here would stop this surface being heard until it
                 // finished. Two surfaces asking at once are two of these.
-                Task answer = Task.Run(
-                    () => AnswerAsync(stream, writing, frame.Value.Kind, frame.Value.Payload, connection.Token), ct);
+                Task answer = Task.Run(async () =>
+                {
+                    await AnswerAsync(stream, writing, kind, payload, wanted, connection.Token);
+
+                    if (kind == SpeechProtocol.Kind.SynthesizeStream
+                        && streams.TryRemove(SpeechProtocol.IdOf(payload), out CancellationTokenSource? finished))
+                        finished.Dispose();
+                }, ct);
 
                 lock (answering)
                 {
@@ -273,8 +305,16 @@ public sealed class SpeechServer(
         }
     }
 
+    /// <summary>Answers one request.</summary>
+    /// <param name="stream">The connection it came in on.</param>
+    /// <param name="writing">Held while a message is written to it.</param>
+    /// <param name="kind">What was asked.</param>
+    /// <param name="payload">The request.</param>
+    /// <param name="ct">Whether the answer is still wanted.</param>
+    /// <param name="connected">Whether the connection is still there, which outlives any one stream on it.</param>
     private async Task AnswerAsync(
-        Stream stream, SemaphoreSlim writing, SpeechProtocol.Kind kind, byte[] payload, CancellationToken ct)
+        Stream stream, SemaphoreSlim writing, SpeechProtocol.Kind kind, byte[] payload, CancellationToken ct,
+        CancellationToken connected)
     {
         try
         {
@@ -404,6 +444,13 @@ public sealed class SpeechServer(
                     break;
                 }
 
+                case SpeechProtocol.Kind.SynthesizeStream:
+                {
+                    (uint id, string named, string text) = SpeechProtocol.ReadSynthesize(payload);
+                    await StreamedAsync(stream, writing, id, named, text, ct, connected);
+                    break;
+                }
+
                 case SpeechProtocol.Kind.Voices:
                 {
                     // Answered from the directory, so a surface drawing a voice picker never loads a
@@ -472,13 +519,9 @@ public sealed class SpeechServer(
         {
             await LoadedAsync(token);
 
-            // An empty name is a surface asking for this host's voice, which is what they all should do —
-            // the point of the setting is that they agree without coordinating.
-            string voice = string.IsNullOrWhiteSpace(named) ? _voice : named;
-
             (outcome, audio) = _mouth is null
                 ? (SpeechProtocol.Outcome.Unavailable, [])
-                : await _mouth.SayAsync(text, voice, token);
+                : await _mouth.SayAsync(text, VoiceFor(named), token);
         }, ct);
 
         if (outcome == SpeechProtocol.Outcome.Done && format == SpeechProtocol.Format.Wav)
@@ -487,6 +530,84 @@ public sealed class SpeechServer(
         await SendAsync(stream, writing, SpeechProtocol.Kind.Synthesized,
             SpeechProtocol.Synthesized(id, outcome, audio), ct);
     }
+
+    /// <summary>
+    /// Synthesises one request and sends the audio as it is made.
+    /// </summary>
+    /// <remarks>
+    /// <b>Making the audio never waits for it to be read.</b> The slices are handed to a queue this drains
+    /// onto the connection, so a surface slow to read keeps its own sentence waiting and holds neither the
+    /// card nor the voice while it does. The place on the card is given up when the last slice is made, not
+    /// when it is sent. A request that was abandoned is not answered.
+    /// <para>
+    /// Messages are written under <paramref name="connected"/>: one stopped part-way through by an abandoned
+    /// sentence would desynchronise a connection that has everything else to carry.
+    /// </para>
+    /// </remarks>
+    private async Task StreamedAsync(
+        Stream stream, SemaphoreSlim writing, uint id, string named, string text, CancellationToken ct,
+        CancellationToken connected)
+    {
+        Channel<byte[]> made = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
+
+        Task<SpeechProtocol.Outcome> speaking = SpeakAsync();
+
+        try
+        {
+            int sequence = 0;
+            await foreach (byte[] slice in made.Reader.ReadAllAsync(ct))
+            {
+                ct.ThrowIfCancellationRequested();
+                await SendAsync(stream, writing, SpeechProtocol.Kind.SynthesizedChunk,
+                    SpeechProtocol.SynthesizedChunk(id, sequence++, slice), connected);
+            }
+
+            SpeechProtocol.Outcome outcome = await speaking;
+            ct.ThrowIfCancellationRequested();
+
+            await SendAsync(stream, writing, SpeechProtocol.Kind.SynthesizedChunk,
+                SpeechProtocol.SynthesizedEnd(id, sequence, outcome), connected);
+        }
+        finally
+        {
+            // The answer is not over while the model is still working on it, whatever happened out here.
+            await ((Task)speaking).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
+        async Task<SpeechProtocol.Outcome> SpeakAsync()
+        {
+            SpeechProtocol.Outcome said = SpeechProtocol.Outcome.Busy;
+            try
+            {
+                await _card.RunAsync("synthesize", async token =>
+                {
+                    await LoadedAsync(token);
+
+                    said = _mouth is null
+                        ? SpeechProtocol.Outcome.Unavailable
+                        : await _mouth.SayAsync(
+                            text, VoiceFor(named), slice => made.Writer.TryWrite(slice), token);
+                }, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Speech: could not say a sentence");
+                said = SpeechProtocol.Outcome.Failed;
+            }
+            finally
+            {
+                made.Writer.TryComplete();
+            }
+
+            return said;
+        }
+    }
+
+    /// <summary>
+    /// The voice a request is said in. An empty name is a surface asking for this host's voice, which is what
+    /// they all should do: the point of the setting is that they agree without coordinating.
+    /// </summary>
+    private string VoiceFor(string named) => string.IsNullOrWhiteSpace(named) ? _voice : named;
 
     /// <summary>
     /// Changes the voice this host speaks in, for every surface, until this daemon restarts.
@@ -743,7 +864,7 @@ public sealed class SpeechServer(
         Hearing = _ears?.Reported() ?? Waiting(options.ModelPath),
         Scanning = _ears?.ReportedScanning() ?? Waiting(options.ModelPath),
         Turn = _turn?.Reported() ?? Waiting(options.TurnModelPath),
-        Speaking = _mouth?.Reported() ?? Waiting(options.SpeechModelPath),
+        Speaking = (_mouth?.Reported() ?? Waiting(options.SpeechModelPath)) with { Streams = synthesis is not null },
     };
 
     /// <summary>A lane that has not been loaded: the model file it will use, and nothing invented.</summary>

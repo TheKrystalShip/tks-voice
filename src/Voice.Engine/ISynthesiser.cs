@@ -28,9 +28,32 @@ public interface ISynthesiser : IDisposable
     /// <summary>What this lane has done since it loaded.</summary>
     SpeechLane Reported();
 
-    /// <summary>Speaks a sentence.</summary>
-    Task<(SpeechProtocol.Outcome Outcome, byte[] Audio)> SayAsync(
-        string text, string? voice, CancellationToken ct);
+    /// <summary>
+    /// Speaks a sentence, handing over the audio as it is made: 24kHz mono signed 16-bit PCM, in order.
+    /// </summary>
+    /// <param name="text">What to say.</param>
+    /// <param name="voice">The voice to say it in.</param>
+    /// <param name="made">
+    /// Takes each slice as soon as there is one. It returns at once and never waits for a listener, so a
+    /// synthesiser calls it from wherever the audio is made, with the card or its own lock held. A
+    /// synthesiser that makes a sentence in one piece calls it once.
+    /// </param>
+    /// <param name="ct">Stops the work at the next point it can stop.</param>
+    /// <returns>How it went. Slices already handed over stand, whatever this says.</returns>
+    Task<SpeechProtocol.Outcome> SayAsync(string text, string? voice, Action<byte[]> made, CancellationToken ct);
+
+    /// <summary>
+    /// Speaks a sentence and returns all of it. The slices of
+    /// <see cref="SayAsync(string, string?, Action{byte[]}, CancellationToken)"/>, joined.
+    /// </summary>
+    async Task<(SpeechProtocol.Outcome Outcome, byte[] Audio)> SayAsync(
+        string text, string? voice, CancellationToken ct)
+    {
+        using var whole = new MemoryStream();
+        SpeechProtocol.Outcome outcome = await SayAsync(text, voice, slice => whole.Write(slice), ct);
+
+        return (outcome, outcome == SpeechProtocol.Outcome.Done ? whole.ToArray() : []);
+    }
 }
 
 /// <summary>

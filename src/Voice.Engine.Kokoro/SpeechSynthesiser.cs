@@ -256,7 +256,7 @@ public sealed class SpeechSynthesiser : ISynthesiser
         try
         {
             var timer = Stopwatch.StartNew();
-            await SayAsync("Ready.", voice);
+            await SayAsync("Ready.", voice, _ => { }, CancellationToken.None);
             timer.Stop();
             _logger.LogInformation("Speech: synthesis warmed in {Elapsed}ms", timer.ElapsedMilliseconds);
         }
@@ -269,18 +269,23 @@ public sealed class SpeechSynthesiser : ISynthesiser
     });
 
     /// <summary>
-    /// Says <paramref name="text"/> in <paramref name="voiceName"/>, as 24kHz mono signed 16-bit PCM.
+    /// Says <paramref name="text"/> in <paramref name="voiceName"/>, as 24kHz mono signed 16-bit PCM, a piece
+    /// at a time.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// The model makes a piece in one pass and has nothing to give until the pass ends, so a sentence is as
+    /// many slices as it is pieces, and one short enough to be a single piece is a single slice.
+    /// </para>
     /// The voice travels with every request rather than being set: it is a small array handed to the
     /// synthesiser per sentence, so there is no session state to keep in step and swapping voices costs
     /// a dictionary lookup.
     /// </remarks>
-    public async Task<(SpeechProtocol.Outcome Outcome, byte[] Audio)> SayAsync(
-        string text, string? voiceName, CancellationToken ct = default)
+    public async Task<SpeechProtocol.Outcome> SayAsync(
+        string text, string? voiceName, Action<byte[]> made, CancellationToken ct)
     {
         if (_synth is null || string.IsNullOrWhiteSpace(text))
-            return (SpeechProtocol.Outcome.Unavailable, []);
+            return SpeechProtocol.Outcome.Unavailable;
 
         KokoroVoice? voice = Read(voiceName);
         if (voice is null)
@@ -291,7 +296,7 @@ public sealed class SpeechSynthesiser : ISynthesiser
                 "Speech: there is no voice called '{Voice}' in {Directory}. Installed: {Installed}",
                 voiceName, InstalledVoices.Directory, string.Join(", ", InstalledVoices.All()));
 
-            return (SpeechProtocol.Outcome.Unavailable, []);
+            return SpeechProtocol.Outcome.Unavailable;
         }
 
         _tally.Queued();
@@ -310,22 +315,30 @@ public sealed class SpeechSynthesiser : ISynthesiser
         {
             // Synthesis is a blocking ONNX call, and this daemon's only other job is hearing: reading the
             // next sentence is happening on another thread and must not wait behind it.
-            byte[] mono24k = await SpeakAsync(_synth, text, voice, ct);
+            long bytes = 0;
+            int? first = null;
+            await SpeakAsync(_synth, text, voice, slice =>
+            {
+                first ??= (int)timer.ElapsedMilliseconds;
+                bytes += slice.Length;
+                made(slice);
+            }, ct);
 
             timer.Stop();
-            double seconds = mono24k.Length / (24000.0 * 2);
+            double seconds = bytes / (24000.0 * 2);
 
-            _tally.Finished(SpeechProtocol.Outcome.Done, (int)timer.ElapsedMilliseconds, seconds, text.Length);
+            _tally.Finished(
+                SpeechProtocol.Outcome.Done, (int)timer.ElapsedMilliseconds, seconds, text.Length, first);
             _logger.LogDebug(
                 "Speech: synthesised {Characters} characters into {Seconds:F1}s of audio in {Elapsed}ms",
                 text.Length, seconds, timer.ElapsedMilliseconds);
 
-            return (SpeechProtocol.Outcome.Done, mono24k);
+            return SpeechProtocol.Outcome.Done;
         }
         catch (OperationCanceledException)
         {
-            _tally.Finished(SpeechProtocol.Outcome.Failed, (int)timer.ElapsedMilliseconds);
-            return (SpeechProtocol.Outcome.Failed, []);
+            _tally.Abandoned();
+            return SpeechProtocol.Outcome.Failed;
         }
         catch (Exception ex)
         {
@@ -333,7 +346,7 @@ public sealed class SpeechSynthesiser : ISynthesiser
             // channel, and the voice connection stays up for the next question.
             _tally.Finished(SpeechProtocol.Outcome.Failed, (int)timer.ElapsedMilliseconds);
             _logger.LogWarning(ex, "Speech: could not synthesise a reply — it stands in text only");
-            return (SpeechProtocol.Outcome.Failed, []);
+            return SpeechProtocol.Outcome.Failed;
         }
         finally
         {
@@ -356,11 +369,11 @@ public sealed class SpeechSynthesiser : ISynthesiser
     /// belongs to the request that asked.
     /// </para>
     /// </remarks>
-    private async Task<byte[]> SpeakAsync(KokoroSession model, string text, KokoroVoice voice, CancellationToken ct)
+    private async Task SpeakAsync(
+        KokoroSession model, string text, KokoroVoice voice, Action<byte[]> made, CancellationToken ct)
     {
         int[] tokens = Tokenizer.Tokenize(text.Trim(), voice.GetLangCode(), _pipeline.PreprocessText);
         float[,,] style = voice;
-        var audio = new List<byte>();
 
         foreach (int[] segment in _pipeline.SegmentationFunc(tokens))
         {
@@ -368,16 +381,16 @@ public sealed class SpeechSynthesiser : ISynthesiser
             using (_turn is null ? null : await _turn.EnterAsync(ct))
                 samples = await Task.Run(() => model.Infer(segment, style, _pipeline.Speed), ct);
 
-            audio.AddRange(KokoroPlayback.GetBytes(KokoroPlayback.PostProcessSamples(samples)));
+            byte[] slice = KokoroPlayback.GetBytes(KokoroPlayback.PostProcessSamples(samples));
 
             if (segment.Length > 0 && Tokenizer.PunctuationTokens.Contains(segment[^1]))
             {
                 float pause = _pipeline.SecondsOfPauseBetweenProperSegments[Tokenizer.TokenToChar[segment[^1]]];
-                audio.AddRange(KokoroPlayback.GetBytes(new float[(int)(pause * KokoroPlayback.waveFormat.SampleRate)]));
+                slice = [.. slice, .. KokoroPlayback.GetBytes(new float[(int)(pause * KokoroPlayback.waveFormat.SampleRate)])];
             }
-        }
 
-        return [.. audio];
+            if (slice.Length > 0) made(slice);
+        }
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.Sockets;
+using System.Threading.Channels;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -271,6 +272,129 @@ public sealed class SpeechClient : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
+    /// Says <paramref name="text"/>, handing over the audio as it is made: 24kHz mono signed 16-bit PCM, in
+    /// order.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>For a daemon whose status says it streams</b> (<see cref="SpeechLane.Streams"/>). One that does not
+    /// know the request never answers it, and this waits out its patience and reports it failed.
+    /// </para>
+    /// <para>
+    /// <b>Cancelling stops the work, not only the waiting.</b> The daemon is told, so a sentence somebody
+    /// talked over stops being synthesised and the next request does not queue behind it.
+    /// </para>
+    /// </remarks>
+    /// <param name="text">What to say. Plain text — markup is read out as the characters it is.</param>
+    /// <param name="heard">
+    /// Takes each slice, one at a time. Taking long over one holds up this sentence's later slices and
+    /// nothing else. What it throws reaches the caller, and the sentence is abandoned.
+    /// </param>
+    /// <param name="voice">Null speaks in this host's voice, which is what a surface should ask for.</param>
+    /// <param name="ct">Abandons the request.</param>
+    /// <returns>
+    /// <see cref="SpeechProtocol.Outcome.Done"/> when every sample was handed over. Anything else after audio
+    /// has been heard means the sentence was cut short.
+    /// </returns>
+    public async Task<SpeechProtocol.Outcome> SynthesizeStreamAsync(
+        string text, Func<byte[], ValueTask> heard, string? voice = null, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(heard);
+
+        if (string.IsNullOrWhiteSpace(text)) return SpeechProtocol.Outcome.Done;
+
+        Live? live = await DaemonAsync(ct).ConfigureAwait(false);
+        if (live is null) return SpeechProtocol.Outcome.Unavailable;
+
+        uint id = Interlocked.Increment(ref _nextId);
+        Channel<byte[]> chunks = live.OpenStream(id);
+        bool ended = false;
+
+        try
+        {
+            using var late = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+            try
+            {
+                await live.SendAsync(
+                    SpeechProtocol.Kind.SynthesizeStream,
+                    SpeechProtocol.SynthesizeStream(id, voice ?? string.Empty, text), ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Speech: could not put a request to the daemon");
+                return SpeechProtocol.Outcome.Failed;
+            }
+
+            for (int expected = 0; ; expected++)
+            {
+                byte[] payload;
+                try
+                {
+                    // Patience is per slice: a long sentence is not a hung daemon while audio keeps coming.
+                    late.CancelAfter(AnswerWithin);
+                    payload = await chunks.Reader.ReadAsync(late.Token).ConfigureAwait(false);
+                    late.CancelAfter(Timeout.InfiniteTimeSpan);
+                }
+                catch (ChannelClosedException)
+                {
+                    // The daemon went away mid-sentence, and took the request with it.
+                    ended = true;
+                    return SpeechProtocol.Outcome.Failed;
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    _logger.LogWarning("Speech: the daemon stopped sending a sentence before its end");
+                    return SpeechProtocol.Outcome.Failed;
+                }
+
+                (_, int sequence, bool last, SpeechProtocol.Outcome outcome, byte[] audio) =
+                    SpeechProtocol.ReadSynthesizedChunk(payload);
+
+                if (sequence != expected)
+                {
+                    _logger.LogWarning(
+                        "Speech: a sentence arrived out of order, at {Sequence} where {Expected} was due",
+                        sequence, expected);
+                    return SpeechProtocol.Outcome.Failed;
+                }
+
+                if (last)
+                {
+                    ended = true;
+                    return outcome;
+                }
+
+                ct.ThrowIfCancellationRequested();
+                await heard(audio).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return SpeechProtocol.Outcome.Failed;
+        }
+        finally
+        {
+            live.CloseStream(id);
+            if (!ended) _ = AbandonAsync(live, id);
+        }
+    }
+
+    /// <summary>Tells the daemon nobody is listening to a stream. Best effort: a daemon that is gone has stopped anyway.</summary>
+    private async Task AbandonAsync(Live live, uint id)
+    {
+        try
+        {
+            await live.SendAsync(
+                SpeechProtocol.Kind.Abandon, SpeechProtocol.Abandon(id), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Speech: could not tell the daemon a sentence was abandoned");
+        }
+    }
+
+    /// <summary>
     /// The voices this host has, best-first, and the one it is speaking in. Empty when there is none.
     /// </summary>
     /// <remarks>
@@ -347,17 +471,7 @@ public sealed class SpeechClient : IDisposable, IAsyncDisposable
     private async Task<(SpeechProtocol.Outcome, byte[])> AskAsync(
         SpeechProtocol.Kind kind, Func<uint, byte[]> compose, TimeSpan patience, CancellationToken ct)
     {
-        Live? live;
-        try
-        {
-            live = await ConnectedAsync(ct).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Speech: no daemon to ask");
-            return (SpeechProtocol.Outcome.Unavailable, []);
-        }
-
+        Live? live = await DaemonAsync(ct).ConfigureAwait(false);
         if (live is null) return (SpeechProtocol.Outcome.Unavailable, []);
 
         uint id = Interlocked.Increment(ref _nextId);
@@ -390,6 +504,20 @@ public sealed class SpeechClient : IDisposable, IAsyncDisposable
         finally
         {
             live.Pending.TryRemove(id, out _);
+        }
+    }
+
+    /// <summary>The live connection, or null when there is none to be had, whatever the reason.</summary>
+    private async Task<Live?> DaemonAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await ConnectedAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Speech: no daemon to ask");
+            return null;
         }
     }
 
@@ -463,7 +591,31 @@ public sealed class SpeechClient : IDisposable, IAsyncDisposable
 
         public ConcurrentDictionary<uint, TaskCompletionSource<byte[]>> Pending { get; } = new();
 
+        /// <summary>The sentences arriving in slices, by the request that asked for each.</summary>
+        private readonly ConcurrentDictionary<uint, Channel<byte[]>> _streams = new();
+
         public bool Healthy => !_gone && socket.Connected;
+
+        /// <summary>
+        /// Starts keeping the slices of a request about to be sent.
+        /// </summary>
+        /// <remarks>
+        /// Unbounded, because the one reading the connection may not wait for whoever is playing a sentence:
+        /// every other answer on it comes through the same loop. What it can hold is one sentence.
+        /// </remarks>
+        public Channel<byte[]> OpenStream(uint id)
+        {
+            Channel<byte[]> chunks = Channel.CreateUnbounded<byte[]>(
+                new UnboundedChannelOptions { SingleReader = true });
+
+            _streams[id] = chunks;
+
+            // The connection may have ended before this was here to be told.
+            if (_gone) chunks.Writer.TryComplete();
+            return chunks;
+        }
+
+        public void CloseStream(uint id) => _streams.TryRemove(id, out _);
 
         /// <summary>Reads answers until the daemon stops sending them.</summary>
         public void Listen() => _ = Task.Run(async () =>
@@ -480,6 +632,15 @@ public sealed class SpeechClient : IDisposable, IAsyncDisposable
                     // Every answer carries its request's id in the same place, whatever it is an
                     // answer to — so this needs to know nothing about the kinds to route one.
                     uint id = SpeechProtocol.IdOf(frame.Value.Payload);
+
+                    // A stream has many answers, so its request stays open until whoever asked closes it.
+                    if (frame.Value.Kind == SpeechProtocol.Kind.SynthesizedChunk)
+                    {
+                        if (_streams.TryGetValue(id, out Channel<byte[]>? chunks))
+                            chunks.Writer.TryWrite(frame.Value.Payload);
+                        continue;
+                    }
+
                     if (Pending.TryRemove(id, out TaskCompletionSource<byte[]>? waiting))
                         waiting.TrySetResult(frame.Value.Payload);
                 }
@@ -501,6 +662,8 @@ public sealed class SpeechClient : IDisposable, IAsyncDisposable
                 foreach (uint id in Pending.Keys)
                     if (Pending.TryRemove(id, out TaskCompletionSource<byte[]>? waiting))
                         waiting.TrySetCanceled();
+
+                foreach (Channel<byte[]> chunks in _streams.Values) chunks.Writer.TryComplete();
             }
         });
 
@@ -509,7 +672,9 @@ public sealed class SpeechClient : IDisposable, IAsyncDisposable
             await _writing.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                await SpeechProtocol.WriteAsync(_stream, kind, payload, ct).ConfigureAwait(false);
+                // A message begun is finished. One cut short by its caller giving up would desynchronise the
+                // connection for every request that shares it.
+                await SpeechProtocol.WriteAsync(_stream, kind, payload, _reading.Token).ConfigureAwait(false);
             }
             finally
             {

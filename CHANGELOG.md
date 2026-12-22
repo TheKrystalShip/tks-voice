@@ -8,6 +8,38 @@ A bracketed heading is the library release line, tagged `v<version>`. The daemon
 models package (`models-v`) are released on their own tags, and a heading prefixed with the package
 name belongs to that clock.
 
+## [4.0.0] - 2026-12-22
+
+### Added
+
+- `TheKrystalShip.Voice` 2.2.0: a sentence sent as it is made. `SpeechProtocol.Kind.SynthesizeStream` (17)
+  carries `Synthesize`'s payload and is answered with any number of `Kind.SynthesizedChunk` (18): id, sequence,
+  an end flag, the outcome, raw PCM. `Kind.Abandon` (19) stops one. `SpeechClient.SynthesizeStreamAsync` hands
+  each slice to a callback and returns the outcome, and cancelling it stops the work in the daemon.
+  `SpeechLane.Streams` says whether a daemon knows the message, `SpeechLane.Abandoned` counts passes stopped
+  because nobody was listening, and `LastFirstAudioMilliseconds`, `MeanFirstAudioMilliseconds` and
+  `P95FirstAudioMilliseconds` report the time to first audio. The existing messages are unchanged.
+- `TheKrystalShip.Voice.Engine` 4.0.0: the server answers a stream. Making the audio never waits for a
+  surface to read it, so a slow one holds neither the card nor the voice.
+
+### Changed
+
+- **Breaking:** `ISynthesiser` implements one method, `SayAsync(text, voice, made, ct)`, which hands over audio
+  as it is made. The method that returns a whole sentence is a default member that joins the slices.
+- `TheKrystalShip.Voice.Engine.Kokoro` 3.0.0: implements it, one slice per piece of a sentence. A pass
+  stopped by its caller counts as abandoned and not as failed.
+
+### Fixed
+
+- A caller giving up while its request was being written could cut the message short and desynchronise the
+  connection for every other request on it. A message begun is finished.
+
+## Daemon 2.3.0 - 2026-12-22
+
+### Added
+
+- Streamed synthesis, through the engine above.
+
 ## [3.2.0] - 2026-12-16
 
 ### Added

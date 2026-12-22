@@ -28,17 +28,15 @@ public sealed class LaneTally
     private const int Remembered = 64;
 
     private readonly object _gate = new();
-    private readonly int[] _durations = new int[Remembered];
-
-    private int _at;
-    private int _held;
+    private readonly Ring _durations = new();
+    private readonly Ring _firsts = new();
 
     private long _done;
     private long _rejected;
     private long _failed;
+    private long _abandoned;
     private long _characters;
     private double _audioSeconds;
-    private int _last;
     private int _waiting;
     private int _running;
     private DateTimeOffset? _lastAt;
@@ -60,8 +58,10 @@ public sealed class LaneTally
     /// <param name="milliseconds">How long it took, wall-clock.</param>
     /// <param name="audioSeconds">Seconds of audio read or produced. Zero for a pass that produced none.</param>
     /// <param name="characters">Characters said. Zero on the recognition side.</param>
+    /// <param name="firstAudioMilliseconds">How long it ran before it had audio to give. Null when it gave none.</param>
     public void Finished(
-        SpeechProtocol.Outcome outcome, int milliseconds, double audioSeconds = 0, int characters = 0)
+        SpeechProtocol.Outcome outcome, int milliseconds, double audioSeconds = 0, int characters = 0,
+        int? firstAudioMilliseconds = null)
     {
         Interlocked.Decrement(ref _running);
 
@@ -83,11 +83,22 @@ public sealed class LaneTally
             // the mean towards zero with a number that is not a duration of anything.
             if (outcome == SpeechProtocol.Outcome.Busy) return;
 
-            _last = milliseconds;
-            _durations[_at] = milliseconds;
-            _at = (_at + 1) % Remembered;
-            if (_held < Remembered) _held++;
+            _durations.Add(milliseconds);
+            if (firstAudioMilliseconds is { } first) _firsts.Add(first);
         }
+    }
+
+    /// <summary>
+    /// A pass was stopped because whoever asked stopped listening.
+    /// </summary>
+    /// <remarks>
+    /// Counted on its own and never timed: it is neither a failure of this lane nor a measure of how long
+    /// one takes, and somebody talking over an answer is ordinary.
+    /// </remarks>
+    public void Abandoned()
+    {
+        Interlocked.Decrement(ref _running);
+        lock (_gate) _abandoned++;
     }
 
     /// <summary>This lane as it stands, for the status report.</summary>
@@ -95,9 +106,6 @@ public sealed class LaneTally
     {
         lock (_gate)
         {
-            int[] recent = _durations[.._held];
-            Array.Sort(recent);
-
             return new SpeechLane
             {
                 Available = available,
@@ -112,13 +120,15 @@ public sealed class LaneTally
                 Done = _done,
                 Rejected = _rejected,
                 Failed = _failed,
+                Abandoned = _abandoned,
                 AudioSeconds = _audioSeconds,
                 Characters = _characters,
-                LastMilliseconds = _held == 0 ? null : _last,
-                MeanMilliseconds = _held == 0 ? null : (int)recent.Average(),
-                // The nearest remembered pass at or above the 95th percentile. On a ring of a handful
-                // that is the slowest one, which is the honest answer for a sample that size.
-                P95Milliseconds = _held == 0 ? null : recent[Math.Min(_held - 1, (int)Math.Ceiling(_held * 0.95) - 1)],
+                LastMilliseconds = _durations.Last,
+                MeanMilliseconds = _durations.Mean,
+                P95Milliseconds = _durations.P95,
+                LastFirstAudioMilliseconds = _firsts.Last,
+                MeanFirstAudioMilliseconds = _firsts.Mean,
+                P95FirstAudioMilliseconds = _firsts.P95,
                 LastAt = _lastAt,
                 LastOutcome = _lastOutcome,
             };
@@ -132,4 +142,31 @@ public sealed class LaneTally
         SpeechProtocol.Outcome.Unavailable => "unavailable",
         _ => "failed",
     };
+
+    /// <summary>The most recent measurements of one duration. Null everywhere until there is one.</summary>
+    private sealed class Ring
+    {
+        private readonly int[] _values = new int[Remembered];
+        private int _at;
+        private int _held;
+
+        public int? Last { get; private set; }
+
+        public int? Mean => _held == 0 ? null : (int)_values[.._held].Average();
+
+        /// <summary>
+        /// The nearest remembered pass at or above the 95th percentile. On a ring of a handful that is the
+        /// slowest one, which is the honest answer for a sample that size.
+        /// </summary>
+        public int? P95 =>
+            _held == 0 ? null : _values[.._held].Order().ElementAt((int)Math.Ceiling(_held * 0.95) - 1);
+
+        public void Add(int milliseconds)
+        {
+            Last = milliseconds;
+            _values[_at] = milliseconds;
+            _at = (_at + 1) % Remembered;
+            if (_held < Remembered) _held++;
+        }
+    }
 }

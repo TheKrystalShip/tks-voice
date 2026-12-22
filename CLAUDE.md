@@ -36,6 +36,10 @@ dotnet publish src/Daemon/tks-voice.csproj -c Release -r linux-x64 -o artifacts/
   each sentence, so a reconnect after an idle-exit is invisible.
 - **Asking for a status does not count as being asked.** Everything else pushes the idle deadline out; a
   panel watching must not hold the models resident.
+- **A synthesiser hands audio over and never waits for a listener.** `made` returns at once; the server queues
+  slices onto the connection. Blocking there holds the card and the voice for everyone behind.
+- **A message on the wire is written whole.** Cancelling a request never cancels a write in progress: the
+  connection is shared, and half a frame desynchronises it.
 - **Report what loaded, not what was asked for,** and `unknown` stays `unknown`.
 - **The models load on demand, never at startup:** on `Wake` or the first real request.
 - **On a shared card every use of the models takes a place first.** `CardGate` runs recognition,

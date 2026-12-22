@@ -311,6 +311,15 @@ public sealed record SpeechLane
     /// <summary>Passes that were attempted and threw.</summary>
     public long Failed { get; init; }
 
+    /// <summary>Passes stopped because whoever asked stopped listening. Not a failure of anything.</summary>
+    public long Abandoned { get; init; }
+
+    /// <summary>
+    /// Whether this lane answers <see cref="SpeechProtocol.Kind.SynthesizeStream"/>. False from a daemon
+    /// that does not know the message, which is what a client has to find out before it sends one.
+    /// </summary>
+    public bool Streams { get; init; }
+
     /// <summary>Seconds of audio read, or produced.</summary>
     public double AudioSeconds { get; init; }
 
@@ -325,6 +334,22 @@ public sealed record SpeechLane
 
     /// <summary>The 95th percentile over the passes still remembered — what a slow one costs.</summary>
     public int? P95Milliseconds { get; init; }
+
+    /// <summary>
+    /// How long the last pass ran before it had any audio to give. Null on a lane that makes none.
+    /// </summary>
+    /// <remarks>
+    /// What a listener on a stream waits for, where <see cref="LastMilliseconds"/> is what a caller
+    /// taking the whole sentence waits for. A synthesiser that makes a sentence in one piece has the
+    /// same number in both.
+    /// </remarks>
+    public int? LastFirstAudioMilliseconds { get; init; }
+
+    /// <summary>The mean time to first audio over the passes still remembered.</summary>
+    public int? MeanFirstAudioMilliseconds { get; init; }
+
+    /// <summary>The 95th percentile of the time to first audio over the passes still remembered.</summary>
+    public int? P95FirstAudioMilliseconds { get; init; }
 
     /// <summary>When the last pass finished.</summary>
     public DateTimeOffset? LastAt { get; init; }
@@ -355,11 +380,16 @@ public sealed record SpeechLane
         SpeechStatus.Write(text, prefix + ".done", Done);
         SpeechStatus.Write(text, prefix + ".rejected", Rejected);
         SpeechStatus.Write(text, prefix + ".failed", Failed);
+        SpeechStatus.Write(text, prefix + ".abandoned", Abandoned);
+        SpeechStatus.Write(text, prefix + ".streams", Streams);
         SpeechStatus.WriteSeconds(text, prefix + ".audioSeconds", AudioSeconds);
         SpeechStatus.Write(text, prefix + ".characters", Characters);
         SpeechStatus.Write(text, prefix + ".msLast", (long?)LastMilliseconds);
         SpeechStatus.Write(text, prefix + ".msMean", (long?)MeanMilliseconds);
         SpeechStatus.Write(text, prefix + ".msP95", (long?)P95Milliseconds);
+        SpeechStatus.Write(text, prefix + ".msFirstLast", (long?)LastFirstAudioMilliseconds);
+        SpeechStatus.Write(text, prefix + ".msFirstMean", (long?)MeanFirstAudioMilliseconds);
+        SpeechStatus.Write(text, prefix + ".msFirstP95", (long?)P95FirstAudioMilliseconds);
         SpeechStatus.Write(text, prefix + ".lastAt", LastAt);
         SpeechStatus.Write(text, prefix + ".lastOutcome", LastOutcome);
     }
@@ -381,11 +411,16 @@ public sealed record SpeechLane
             "done" => _lane with { Done = SpeechStatus.Total(value) ?? 0 },
             "rejected" => _lane with { Rejected = SpeechStatus.Total(value) ?? 0 },
             "failed" => _lane with { Failed = SpeechStatus.Total(value) ?? 0 },
+            "abandoned" => _lane with { Abandoned = SpeechStatus.Total(value) ?? 0 },
+            "streams" => _lane with { Streams = value == "true" },
             "audioSeconds" => _lane with { AudioSeconds = SpeechStatus.Seconds(value) },
             "characters" => _lane with { Characters = SpeechStatus.Total(value) ?? 0 },
             "msLast" => _lane with { LastMilliseconds = SpeechStatus.Count(value) },
             "msMean" => _lane with { MeanMilliseconds = SpeechStatus.Count(value) },
             "msP95" => _lane with { P95Milliseconds = SpeechStatus.Count(value) },
+            "msFirstLast" => _lane with { LastFirstAudioMilliseconds = SpeechStatus.Count(value) },
+            "msFirstMean" => _lane with { MeanFirstAudioMilliseconds = SpeechStatus.Count(value) },
+            "msFirstP95" => _lane with { P95FirstAudioMilliseconds = SpeechStatus.Count(value) },
             "lastAt" => _lane with { LastAt = SpeechStatus.Moment(value) },
             "lastOutcome" => _lane with { LastOutcome = value },
             _ => _lane,
