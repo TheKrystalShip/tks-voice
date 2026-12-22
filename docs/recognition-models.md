@@ -58,3 +58,28 @@ bears on this daemon, because inventing words on noise is whisper's failure mode
 
 If a later release adds vocabulary conditioning, Nano is the size worth measuring: noise clips for
 invented words, spoken commands carrying host names, and latency per utterance against whisper's 200 ms.
+
+## Parakeet Ultra (and Redux)
+
+Sources: the model cards at `https://huggingface.co/moondream/parakeet-ultra` and
+`https://huggingface.co/moondream/parakeet-redux`, and sherpa-onnx's source. All figures are the vendor's; none were
+measured here, and neither card compares with `small.en`.
+
+**What they are.** NVIDIA's Parakeet TDT 0.6B v3 trained further (Ultra) and cut to 1.58-bit weights (Redux), CC-BY-4.0,
+25 languages including English and Spanish but not Catalan.
+
+**Where Ultra is strong.** It meets this daemon's requirements on paper. sherpa-onnx has a C# API and an int8 export
+(487 MB), decodes this model type with hotwords and returns token timestamps. Its card reports 9.77% WER on AMI against
+10.86% for v3, and 5.82% against 6.72% in background noise. On the processor it would use no video memory.
+
+**Why whisper stays.** Whisper hears the owner accurately and quickly, and nothing published shows Ultra doing better here:
+
+- **Speed on this processor is unknown.** The vendor's sherpa-onnx figure is for v3 on a Zen 5 server with AVX-512.
+- **Hotwords are not a prompt.** They boost words in a beam search, which costs time and can put a name where none was said.
+- **Words invented on silence and noise** are not reported.
+- **Hotwords for each utterance** are in sherpa-onnx's C API and not in its C# wrapper.
+
+Redux's published speed needs Moondream's own runtime and AVX-512, and it does worse than v3 in noise (9.04%).
+
+If whisper's accuracy or its video memory becomes a problem, Ultra on the processor is the one to measure first.
+Qwen3-ASR takes hotwords in sherpa-onnx but needs a second model for timestamps.
