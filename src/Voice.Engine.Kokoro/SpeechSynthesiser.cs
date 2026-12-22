@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 
 using KokoroSharp;
 using KokoroSharp.Core;
@@ -35,38 +34,10 @@ namespace TheKrystalShip.Voice.Engine.Kokoro;
 /// </remarks>
 public sealed class SpeechSynthesiser : ISynthesiser
 {
-    /// <summary>
-    /// Teaches the ONNX Runtime's P/Invokes where their library actually is on this host.
-    /// </summary>
-    /// <remarks>
-    /// ONNX imports the literal name <c>onnxruntime.dll</c> on every platform, and .NET's default
-    /// probing appends rather than replaces: it tries <c>onnxruntime.dll.so</c> and
-    /// <c>libonnxruntime.dll.so</c> and never <c>libonnxruntime.so</c>, which is what is actually
-    /// shipped. An ordinary publish papers over that with the RID asset mapping out of deps.json; a
-    /// single-file one does not, and the symptom is a daemon that reports having no synthesiser while
-    /// the library sits beside it.
-    /// </remarks>
-    static SpeechSynthesiser()
-    {
-        NativeLibrary.SetDllImportResolver(
-            typeof(Microsoft.ML.OnnxRuntime.SessionOptions).Assembly,
-            (name, _, _) =>
-            {
-                if (!name.StartsWith("onnxruntime", StringComparison.OrdinalIgnoreCase))
-                    return IntPtr.Zero;
-
-                string library = $"lib{Path.GetFileNameWithoutExtension(name)}.so";
-                string beside = Path.Combine(AppContext.BaseDirectory, library);
-
-                // Beside the binary first, then however the host resolves it — a packaged install may
-                // well have it on the loader path instead.
-                if (NativeLibrary.TryLoad(beside, out IntPtr handle)) return handle;
-                return NativeLibrary.TryLoad(library, out handle) ? handle : IntPtr.Zero;
-            });
-    }
+    static SpeechSynthesiser() => OnnxNatives.Resolve();
 
     private readonly ILogger _logger;
-    private readonly SemaphoreSlim _one = new(1, 1);
+    private readonly SpeakingLane _lane;
     private readonly KokoroSession? _synth;
 
     /// <summary>
@@ -81,7 +52,6 @@ public sealed class SpeechSynthesiser : ISynthesiser
     /// exactly one, at about half a megabyte.
     /// </remarks>
     private readonly ConcurrentDictionary<string, KokoroVoice> _loaded = new(StringComparer.OrdinalIgnoreCase);
-    private readonly LaneTally _tally = new();
     private readonly string _modelPath;
 
     /// <summary>
@@ -105,6 +75,7 @@ public sealed class SpeechSynthesiser : ISynthesiser
         int gpuMemoryMiB = 0, int segmentTokens = KokoroSession.MaxTokens, ICardTurn? turn = null)
     {
         _logger = logger;
+        _lane = new SpeakingLane(logger);
         _modelPath = modelPath ?? string.Empty;
 
         // Clamped against the same two constants a host offers as the setting's bounds, so a value
@@ -173,7 +144,7 @@ public sealed class SpeechSynthesiser : ISynthesiser
     public string Detail { get; private set; } = string.Empty;
 
     /// <summary>How synthesis has been getting on since this process started.</summary>
-    public SpeechLane Reported() => _tally.Reported(
+    public SpeechLane Reported() => _lane.Tally.Reported(
         IsAvailable, Detail, Path.GetFileName(_modelPath), Bytes(_modelPath), Runtime);
 
     /// <summary>The model file's size, or zero when there is nothing there to measure.</summary>
@@ -299,59 +270,9 @@ public sealed class SpeechSynthesiser : ISynthesiser
             return SpeechProtocol.Outcome.Unavailable;
         }
 
-        _tally.Queued();
-        try
-        {
-            await _one.WaitAsync(ct);
-        }
-        finally
-        {
-            _tally.Dequeued();
-        }
-
-        var timer = Stopwatch.StartNew();
-        _tally.Started();
-        try
-        {
-            // Synthesis is a blocking ONNX call, and this daemon's only other job is hearing: reading the
-            // next sentence is happening on another thread and must not wait behind it.
-            long bytes = 0;
-            int? first = null;
-            await SpeakAsync(_synth, text, voice, slice =>
-            {
-                first ??= (int)timer.ElapsedMilliseconds;
-                bytes += slice.Length;
-                made(slice);
-            }, ct);
-
-            timer.Stop();
-            double seconds = bytes / (24000.0 * 2);
-
-            _tally.Finished(
-                SpeechProtocol.Outcome.Done, (int)timer.ElapsedMilliseconds, seconds, text.Length, first);
-            _logger.LogDebug(
-                "Speech: synthesised {Characters} characters into {Seconds:F1}s of audio in {Elapsed}ms",
-                text.Length, seconds, timer.ElapsedMilliseconds);
-
-            return SpeechProtocol.Outcome.Done;
-        }
-        catch (OperationCanceledException)
-        {
-            _tally.Abandoned();
-            return SpeechProtocol.Outcome.Failed;
-        }
-        catch (Exception ex)
-        {
-            // Failing to say an answer out loud is not failing to answer: the text is already in the
-            // channel, and the voice connection stays up for the next question.
-            _tally.Finished(SpeechProtocol.Outcome.Failed, (int)timer.ElapsedMilliseconds);
-            _logger.LogWarning(ex, "Speech: could not synthesise a reply — it stands in text only");
-            return SpeechProtocol.Outcome.Failed;
-        }
-        finally
-        {
-            _one.Release();
-        }
+        // Synthesis is a blocking ONNX call, and this daemon's only other job is hearing: reading the next
+        // sentence is happening on another thread and must not wait behind it.
+        return await _lane.SayAsync(text, made, slice => SpeakAsync(_synth, text, voice, slice, ct), ct);
     }
 
     /// <summary>
@@ -381,15 +302,7 @@ public sealed class SpeechSynthesiser : ISynthesiser
             using (_turn is null ? null : await _turn.EnterAsync(ct))
                 samples = await Task.Run(() => model.Infer(segment, style, _pipeline.Speed), ct);
 
-            byte[] slice = KokoroPlayback.GetBytes(KokoroPlayback.PostProcessSamples(samples));
-
-            if (segment.Length > 0 && Tokenizer.PunctuationTokens.Contains(segment[^1]))
-            {
-                float pause = _pipeline.SecondsOfPauseBetweenProperSegments[Tokenizer.TokenToChar[segment[^1]]];
-                slice = [.. slice, .. KokoroPlayback.GetBytes(new float[(int)(pause * KokoroPlayback.waveFormat.SampleRate)])];
-            }
-
-            if (slice.Length > 0) made(slice);
+            if (PieceAudio.From(samples, segment) is { Length: > 0 } slice) made(slice);
         }
     }
 
@@ -423,6 +336,6 @@ public sealed class SpeechSynthesiser : ISynthesiser
         _disposed = true;
 
         _synth?.Dispose();
-        _one.Dispose();
+        _lane.Dispose();
     }
 }

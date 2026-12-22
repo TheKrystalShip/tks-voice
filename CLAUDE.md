@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 `tks-voice` is the organization's voice repository: the wire contract and client every surface consumes,
-the engine behind the socket, and `tks-voice`, the daemon that holds whisper and kokoro and serves
+the engine behind the socket, and `tks-voice`, the daemon that holds whisper and a synthesiser and serves
 recognition and synthesis over a unix socket. It belongs to no product. Canon:
 `../kgsm-docs/components/tks-voice.md` and `../kgsm-docs/systems/assistant/speech.md`; this repo's
 `README.md` holds the pieces, the daemon on a host, the library internals and the deploy specifics. The
@@ -26,7 +26,9 @@ dotnet publish src/Daemon/tks-voice.csproj -c Release -r linux-x64 -o artifacts/
   socket path is the caller's to supply.
 - `src/Voice.Engine`: the socket server, `SpeechRecogniser` (whisper) and `LaneTally`. It carries no
   configuration vocabulary; a host maps its own settings onto `SpeechEngineOptions`.
-- `src/Voice.Engine.Kokoro`: the synthesiser. Registering `KokoroSynthesis` turns speaking on.
+- `src/Voice.Engine.Mesm`: the synthesiser a host speaks with by default, mesm-tts Heart on the processor.
+- `src/Voice.Engine.Kokoro`: Kokoro, on the card, chosen with `Speech:Synthesiser`; and the tokens, trimming and
+  pauses both synthesisers share. Registering either's factory turns speaking on.
 - `src/Daemon`: the `tks-voice` binary. `SpeechOptions` is the host's settings, and `GpuSpeechCard`
   shares the card through `TheKrystalShip.Gpu.Client`.
 
@@ -42,7 +44,8 @@ dotnet publish src/Daemon/tks-voice.csproj -c Release -r linux-x64 -o artifacts/
   connection is shared, and half a frame desynchronises it.
 - **Report what loaded, not what was asked for,** and `unknown` stays `unknown`.
 - **The models load on demand, never at startup:** on `Wake` or the first real request.
-- **On a shared card every use of the models takes a place first.** `CardGate` runs recognition,
+- **On a shared card every use of a model that is on it takes a place first.** A synthesiser whose factory says it
+  does not use the card (`UsesCard`) goes through `SpeakingAsync` without one. `CardGate` runs recognition,
   synthesis and wake behind `ISpeechCard` and turns work away, as busy, once the card is asked back; a
   scan never waits and holds no place. Freeing the card means the process exits, because unloading
   inside it returns almost nothing. The engine names no broker; the daemon's `GpuSpeechCard` is the one

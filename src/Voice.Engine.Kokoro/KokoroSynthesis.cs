@@ -15,6 +15,9 @@ namespace TheKrystalShip.Voice.Engine.Kokoro;
 public sealed class KokoroSynthesis : ISynthesiserFactory
 {
     /// <inheritdoc />
+    public bool UsesCard(SpeechEngineOptions options) => options.SpeakUseGpu;
+
+    /// <inheritdoc />
     public ISynthesiser Create(SpeechEngineOptions options, string voice, ILogger logger) =>
         new SpeechSynthesiser(
             options.SpeechModelPath, options.SpeakUseGpu, voice, options.SpeechRate, logger,

@@ -7,8 +7,9 @@ and the daemon that serves it.
 |---|---|
 | `TheKrystalShip.Voice` | NuGet. The wire contract and the client. What a surface consumes to listen or speak. No models, no natives. |
 | `TheKrystalShip.Voice.Engine` | NuGet. The daemon's working half: the socket server and the whisper recogniser. What a host embeds. |
-| `TheKrystalShip.Voice.Engine.Kokoro` | NuGet. Kokoro synthesis, registered by a host that answers out loud. |
-| `tks-voice` | The daemon: the engine, Kokoro and the natives, published as one framework-dependent single-file binary and run by systemd on a socket. |
+| `TheKrystalShip.Voice.Engine.Mesm` | NuGet. mesm-tts synthesis: one voice, on the processor. Registered by a host that answers out loud. |
+| `TheKrystalShip.Voice.Engine.Kokoro` | NuGet. Kokoro synthesis: every voice it ships, on the card. The other choice. |
+| `tks-voice` | The daemon: the engine, both synthesisers and the natives, published as one framework-dependent single-file binary and run by systemd on a socket. |
 | `tks-voice-models` | The model files the daemon loads, packaged on their own clock. |
 
 The libraries are released on the `v` tag line and published as NuGet packages. The daemon is
@@ -37,7 +38,7 @@ whole access boundary.
 | Path | Holds |
 |---|---|
 | `/opt/tks-voice` | The published daemon. Replaced wholesale by every deploy. |
-| `/var/lib/tks-voice/models` | The whisper and kokoro model files. Survive every deploy. |
+| `/var/lib/tks-voice/models` | The model files. Survive every deploy. |
 | `/etc/tks-voice/tks-voice.env` | Operator overrides in `Speech__Key` form. Seeded once, never overwritten. |
 
 `deploy/fetch-models.sh` is the single declaration of the model files: names, URLs and digests. It
@@ -45,7 +46,8 @@ is also the packaged `tks-voice-fetch-models` repair tool.
 
 ## Why the daemon is a separate process
 
-The models cost about 1.6GB of host memory and 1.1GB of video memory, and neither comes back by unloading
+The models on the card cost over a gigabyte of host memory and hundreds of megabytes of video memory, and neither
+comes back by unloading
 a model inside a running process: whisper's `Dispose` returned 9MB of 383MB and kokoro's 331MB of 1319MB,
 after an aggressive compacting GC and `malloc_trim`. The VRAM does return; the host memory does not, since
 the CUDA runtime behind the models stays resident for the life of whatever loaded it, and 919MB of kokoro's
@@ -53,10 +55,24 @@ cost appears on the first sentence synthesised, when cuDNN pages in its kernel l
 releases everything, so the models live where a process can end without taking a bot or a web API with it,
 and `Speech:IdleMinutes` is the only lever.
 
+## What speaks
+
+`Speech:Synthesiser` chooses, and `Speech:SpeechModelPath` is the chosen one's model.
+
+- **`mesm`, the default.** mesm-tts Heart v2g, Apache-2.0: Kokoro's `af_heart` voice distilled into 2.3 MB. It
+  makes a sentence in tens of milliseconds on one processor thread, so it uses no video memory, waits for no place
+  on the card and loads without whisper. It has the one voice.
+- **`kokoro`.** Kokoro on the card, with every voice it ships. `TKS_SPEECH_KOKORO=1 deploy/fetch-models.sh` fetches
+  its model, and it needs `Speech:GpuBudgetMiB` at 1,648 here and in tks-gpu's settings. It is not for the
+  processor, where it is slower than speech.
+
+Both read the same tokens through KokoroSharp's text normalisation, and `PieceAudio` trims what either makes and adds
+the pause its punctuation calls for, so the two are spoken alike. `docs/synthesis-models.md` holds the measurements.
+
 ## Video memory
 
 The daemon stays inside the lease it holds from `tks-gpu` (`Speech:GpuBudgetMiB`, which matches the `voice`
-tenant's budget in tks-gpu's settings). Three things bound it:
+tenant's budget in tks-gpu's settings). Three things bound it, the second only where Kokoro speaks:
 
 - **One pass on the card at a time.** A recognition pass and a piece of synthesis each build working memory
   and free it when they end, and the lease is sized for the larger of the two beside the loaded models.
@@ -187,7 +203,8 @@ A card shared with other services (`../kgsm-docs/systems/assistant/gpu.md`) is d
 broker, and this daemon is its `voice` tenant.
 
 - **A place before the models.** Each recognition, synthesis and wake waits for a ticket before it loads or
-  uses the models, sized by `Speech:GpuBudgetMiB`, the measured peak of hearing and speaking together. Two
+  uses the models, sized by `Speech:GpuBudgetMiB`, the measured peak of what runs there. Speaking takes one only where
+  Kokoro speaks. Two
   pieces of work at once are two tickets and one hold.
 - **A scan never waits.** On a shared card, with the models not on it, a scan is answered busy and the
   models are asked for in the background, so the scans that follow find them.
@@ -204,4 +221,4 @@ Synthesis is registered, not assumed. With no synthesiser registered nothing is 
 reported about speaking, and a surface that asks to synthesise is answered `Unavailable` — which the
 protocol has always defined as "there is no model loaded to ask", an absence rather than a failure,
 and which every client already reads that way. So recognition-only is an ordinary host rather than
-a broken one, and it costs about a gigabyte less.
+a broken one, and it carries no model to speak with.

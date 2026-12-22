@@ -95,7 +95,18 @@ public sealed class SpeechClient : IDisposable, IAsyncDisposable
     /// chat — rather than the moment it is needed. Loading takes seconds and the first sentence after
     /// it is slower again; done here, that lands on nobody.
     /// </remarks>
-    public void Wake()
+    public void Wake() => Wake(SpeechProtocol.Kind.Wake);
+
+    /// <summary>
+    /// Asks the daemon to get ready to speak, without making the caller wait.
+    /// </summary>
+    /// <remarks>
+    /// For a surface about to say something that is not listening: where the voice runs on the processor,
+    /// this leaves the card and the recogniser alone.
+    /// </remarks>
+    public void WakeToSpeak() => Wake(SpeechProtocol.Kind.WakeToSpeak);
+
+    private void Wake(SpeechProtocol.Kind kind)
     {
         if (!IsProvisioned || _disposed) return;
 
@@ -104,7 +115,7 @@ public sealed class SpeechClient : IDisposable, IAsyncDisposable
             try
             {
                 (SpeechProtocol.Outcome outcome, byte[] payload) = await AskAsync(
-                    SpeechProtocol.Kind.Wake, SpeechProtocol.Wake, ReadyWithin, CancellationToken.None)
+                    kind, SpeechProtocol.Wake, ReadyWithin, CancellationToken.None)
                     .ConfigureAwait(false);
 
                 if (outcome != SpeechProtocol.Outcome.Done) return;

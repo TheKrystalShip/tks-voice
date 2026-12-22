@@ -5,7 +5,7 @@ Documentation=https://github.com/TheKrystalShip/tks-voice
 [Socket]
 # The socket every surface reaches speech on. systemd binds and listens here and starts
 # tks-voice.service on the first connection (socket activation), passing this socket as fd 3 — so
-# the daemon need not hold 1.6GB and a slice of the card 24/7. It wakes on demand, and when it idles
+# the daemon need not hold its models and a slice of the card 24/7. It wakes on demand, and when it idles
 # out (Speech__IdleMinutes) this socket stays bound: the next surface to connect brings it back with
 # nothing lost.
 ListenStream=/run/tks-voice/voice.sock

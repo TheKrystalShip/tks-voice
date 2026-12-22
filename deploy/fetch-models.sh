@@ -4,8 +4,8 @@
 #
 #   ./deploy/fetch-models.sh          # fetch what is missing, verify what is there
 #
-# One to hear with (whisper), one to speak with (kokoro) and one to tell whether a turn is finished
-# (Smart Turn, fp32), 846MB together. They live in the unit's
+# One to hear with (whisper), one to speak with (mesm-tts Heart) and one to tell whether a turn is
+# finished (Smart Turn, fp32), 522MB together. They live in the unit's
 # StateDirectory rather than the install prefix, because deploy.sh syncs that prefix with
 # `rsync --delete` and these must survive a deploy.
 #
@@ -21,6 +21,7 @@
 #
 # Knobs:
 #   TKS_SPEECH_MODELS=0    do nothing and say so — this host will neither hear nor speak
+#   TKS_SPEECH_KOKORO=1    fetch Kokoro as well (325MB), for a host with Speech:Synthesiser=kokoro
 #   MODEL_DIR              where they go (default /var/lib/tks-voice/models)
 #   MODEL_OWNER            the account to give the directory to when run as root (default kgsm)
 #
@@ -33,9 +34,15 @@ RECOGNITION_MODEL_NAME="ggml-small.en.bin"
 RECOGNITION_MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${RECOGNITION_MODEL_NAME}"
 RECOGNITION_MODEL_SHA256="c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d"
 
-SYNTHESIS_MODEL_NAME="kokoro.onnx"
-SYNTHESIS_MODEL_URL="https://github.com/Lyrcaxis/KokoroSharpBinaries/releases/download/v2.0.0/${SYNTHESIS_MODEL_NAME}"
-SYNTHESIS_MODEL_SHA256="0cfd5e79aab70a3d8c1a57dc639835110ddb32c9f5ff4fdd1f4db202ea43bb05"
+# mesm-tts Heart v2g, Apache-2.0, at a fixed revision: Kokoro's af_heart voice, distilled.
+SYNTHESIS_MODEL_NAME="mesm-heart-v2g.onnx"
+SYNTHESIS_MODEL_URL="https://huggingface.co/mesmertech/mesm-tts/resolve/40a3b2aa25ac9f1eea64b7ecb1da39891590820e/onnx/heart/v2g.onnx"
+SYNTHESIS_MODEL_SHA256="3194a5d447e4f34333f1764d3da4ffab546acee728d57539c887c5b6b4e8eb1a"
+
+# Kokoro is not packaged and is fetched only when asked for, so its lines are not among the nine.
+KOKORO_NAME="kokoro.onnx"
+KOKORO_URL="https://github.com/Lyrcaxis/KokoroSharpBinaries/releases/download/v2.0.0/${KOKORO_NAME}"
+KOKORO_SHA256="0cfd5e79aab70a3d8c1a57dc639835110ddb32c9f5ff4fdd1f4db202ea43bb05"
 
 # Smart Turn v3.2 from the official pipecat-ai/smart-turn-v3 repository at a fixed revision, BSD-2-Clause
 # (stated on the model card). The file's name says gpu and it is the fp32 build, which is the one this
@@ -107,12 +114,14 @@ if [[ ! -d "$MODEL_DIR" ]]; then
 fi
 
 fetch_model "hearing"  "$RECOGNITION_MODEL_NAME" "$RECOGNITION_MODEL_URL" "$RECOGNITION_MODEL_SHA256" "488MB"
-fetch_model "speaking" "$SYNTHESIS_MODEL_NAME"   "$SYNTHESIS_MODEL_URL"   "$SYNTHESIS_MODEL_SHA256"   "325MB"
+fetch_model "speaking" "$SYNTHESIS_MODEL_NAME"   "$SYNTHESIS_MODEL_URL"   "$SYNTHESIS_MODEL_SHA256"   "2.3MB"
 fetch_model "end-of-turn" "$TURN_MODEL_NAME"     "$TURN_MODEL_URL"        "$TURN_MODEL_SHA256"        "32MB"
+[[ "${TKS_SPEECH_KOKORO:-0}" == "1" ]] && fetch_model "Kokoro" "$KOKORO_NAME" "$KOKORO_URL" "$KOKORO_SHA256" "325MB"
 
 # Root fetching on behalf of the service account leaves files it owns; the daemon reads them as
 # MODEL_OWNER and would find them unreadable if the mode were tighter than this.
 if [[ "$(id -u)" -eq 0 ]]; then
     chown "${MODEL_OWNER}:${MODEL_OWNER}" "${MODEL_DIR}/${RECOGNITION_MODEL_NAME}" \
-        "${MODEL_DIR}/${SYNTHESIS_MODEL_NAME}" "${MODEL_DIR}/${TURN_MODEL_NAME}" 2> /dev/null || true
+        "${MODEL_DIR}/${SYNTHESIS_MODEL_NAME}" "${MODEL_DIR}/${TURN_MODEL_NAME}" \
+        "${MODEL_DIR}/${KOKORO_NAME}" 2> /dev/null || true
 fi

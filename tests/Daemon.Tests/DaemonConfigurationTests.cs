@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using TheKrystalShip.Voice.Daemon;
 using TheKrystalShip.Voice.Engine;
 using TheKrystalShip.Voice.Engine.Kokoro;
+using TheKrystalShip.Voice.Engine.Mesm;
 
 using Xunit;
 
@@ -75,6 +76,29 @@ public class DaemonConfigurationTests
     }
 
     [Fact]
+    public void TheSettingChoosesWhatSpeaks()
+    {
+        new SpeechOptions().ForSpeaking().Should().BeOfType<MesmSynthesis>();
+        new SpeechOptions { Synthesiser = "kokoro" }.ForSpeaking().Should().BeOfType<KokoroSynthesis>();
+        new SpeechOptions { Synthesiser = "espeak" }.ForSpeaking().Should().BeNull();
+    }
+
+    [Fact]
+    public void TheCardIsAskedForOnlyBySomethingThatRunsOnIt()
+    {
+        new SpeechOptions { UseGpu = false }.UsesCard.Should().BeFalse();
+        new SpeechOptions { UseGpu = false, Synthesiser = "kokoro" }.UsesCard.Should().BeTrue();
+        new SpeechOptions().UsesCard.Should().BeTrue();
+    }
+
+    [Fact]
+    public void TheConfiguredVoiceIsOneTheConfiguredSynthesiserHas()
+    {
+        var options = new SpeechOptions();
+        options.ForSpeaking()!.VoiceNamed(options.Voice).Should().Be(options.Voice);
+    }
+
+    [Fact]
     public void TheSocketPathAgreesWithTheSocketUnit()
     {
         // systemd binds the unit's path and hands the socket over; the setting is only consulted when
@@ -124,7 +148,7 @@ public class DaemonConfigurationTests
         var options = new SpeechOptions();
 
         options.GpuSocketPath.Should().Be("/run/tks-gpu/gpu.sock");
-        options.GpuBudgetMiB.Should().Be(1648);
+        options.GpuBudgetMiB.Should().Be(928);
     }
 
     [Fact]

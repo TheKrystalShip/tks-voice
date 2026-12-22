@@ -1,4 +1,6 @@
 using TheKrystalShip.Voice.Engine;
+using TheKrystalShip.Voice.Engine.Kokoro;
+using TheKrystalShip.Voice.Engine.Mesm;
 
 namespace TheKrystalShip.Voice.Daemon;
 
@@ -43,33 +45,48 @@ internal sealed class SpeechOptions
     /// </summary>
     public int TurnThreads { get; set; } = 2;
 
-    /// <summary>The Kokoro model used to synthesise speech.</summary>
-    public string SpeechModelPath { get; set; } = "/var/lib/tks-voice/models/kokoro.onnx";
+    /// <summary>The value of <see cref="Synthesiser"/> for mesm-tts Heart: one voice, on the processor.</summary>
+    public const string Mesm = "mesm";
+
+    /// <summary>The value of <see cref="Synthesiser"/> for Kokoro: every voice it ships, on the card.</summary>
+    public const string Kokoro = "kokoro";
 
     /// <summary>
-    /// Whether to synthesise speech on the graphics card. Around eight times faster than the
+    /// What speaks: <see cref="Mesm"/> or <see cref="Kokoro"/>.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="SpeechModelPath"/> is the chosen one's model, so the two are set together. Kokoro needs its
+    /// share of the card in <see cref="GpuBudgetMiB"/> and in the broker's settings as well.
+    /// </remarks>
+    public string Synthesiser { get; set; } = Mesm;
+
+    /// <summary>The model of the <see cref="Synthesiser"/> chosen.</summary>
+    public string SpeechModelPath { get; set; } = "/var/lib/tks-voice/models/mesm-heart-v2g.onnx";
+
+    /// <summary>
+    /// Kokoro only. Whether to synthesise speech on the graphics card. Around eight times faster than the
     /// processor and worth roughly 700MB of video memory; a host without a usable card falls back on
     /// its own.
     /// </summary>
     public bool SpeakUseGpu { get; set; } = true;
 
     /// <summary>
-    /// The most video memory in MiB the synthesis model's allocator holds: its weights and the working
+    /// Kokoro only. The most video memory in MiB the synthesis model's allocator holds: its weights and the working
     /// space of the longest piece it is given. A piece that needs more fails that one request. 0 is the
     /// provider's own default, which grows without a cap.
     /// </summary>
     public int SpeakGpuMemoryMiB { get; set; } = 704;
 
     /// <summary>
-    /// The most tokens in one piece of a sentence the synthesis model is given. The working space grows
+    /// Kokoro only. The most tokens in one piece of a sentence the synthesis model is given. The working space grows
     /// with the piece, so this and <see cref="SpeakGpuMemoryMiB"/> are set together.
     /// </summary>
     public int SpeakSegmentTokens { get; set; } = 96;
 
     /// <summary>
-    /// Which of Kokoro's voices this host speaks in. The first two letters are the accent and the
-    /// speaker: <c>a</c> American or <c>b</c> British, then <c>f</c> or <c>m</c>. Anything Kokoro can
-    /// load works; <see cref="SpeechVoices.Preferred"/> is the set worth choosing from, best-first
+    /// Which voice this host speaks in. mesm-tts has <c>af_heart</c> and no other. Kokoro has many: the
+    /// first two letters are the accent and the speaker, <c>a</c> American or <c>b</c> British, then
+    /// <c>f</c> or <c>m</c>; anything it can load works, and <see cref="SpeechVoices.Preferred"/> is the set worth choosing from, best-first
     /// within each accent, ordered by how much speech each voice was trained on.
     /// </summary>
     public string Voice { get; set; } = "af_heart";
@@ -119,10 +136,20 @@ internal sealed class SpeechOptions
     public string GpuSocketPath { get; set; } = "/run/tks-gpu/gpu.sock";
 
     /// <summary>
-    /// The video memory in MiB the models need at their peak, recognising and speaking at the same
-    /// time, measured on the card this daemon runs on. It is what the broker is asked to set aside.
+    /// The video memory in MiB the models on the card need at their peak, measured on the card this daemon runs on. It is what the broker is asked to set aside.
     /// </summary>
-    public int GpuBudgetMiB { get; set; } = 1648;
+    public int GpuBudgetMiB { get; set; } = 928;
+
+    /// <summary>Whether anything this host runs is on the card.</summary>
+    internal bool UsesCard => UseGpu || (Synthesiser == Kokoro && SpeakUseGpu);
+
+    /// <summary>What speaks for this host. Null for a name that is neither.</summary>
+    internal ISynthesiserFactory? ForSpeaking() => Synthesiser switch
+    {
+        Mesm => new MesmSynthesis(),
+        Kokoro => new KokoroSynthesis(),
+        _ => null,
+    };
 
     /// <summary>This host's settings as the engine reads them.</summary>
     public SpeechEngineOptions ForEngine() => new()

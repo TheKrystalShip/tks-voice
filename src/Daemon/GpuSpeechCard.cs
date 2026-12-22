@@ -36,7 +36,7 @@ internal sealed class GpuSpeechCard(GpuClient client, int budgetMiB) : ISpeechCa
     /// <summary>The card this daemon shares, or null for a daemon that does not use the card.</summary>
     public static GpuSpeechCard? For(SpeechOptions options, ILoggerFactory loggers)
     {
-        if (string.IsNullOrWhiteSpace(options.GpuSocketPath) || !(options.UseGpu || options.SpeakUseGpu)) return null;
+        if (string.IsNullOrWhiteSpace(options.GpuSocketPath) || !options.UsesCard) return null;
 
         var client = new GpuClient(
             new GpuClientOptions { SocketPath = options.GpuSocketPath, Tenant = Tenant },

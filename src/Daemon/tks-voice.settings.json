@@ -3,7 +3,7 @@
   // variable of the form Speech__Key, so this file is the default and never the only word.
   "Speech": {
     // The models. Outside the install prefix on purpose: the deploy syncs that prefix with
-    // `rsync --delete`, and these are 813MB that should survive it. deploy/setup.sh fetches them.
+    // `rsync --delete`, and these are half a gigabyte that should survive it. deploy/setup.sh fetches them.
     "ModelPath": "/var/lib/tks-voice/models/ggml-small.en.bin",
     "UseGpu": true,
 
@@ -17,7 +17,14 @@
     "TurnModelPath": "/var/lib/tks-voice/models/smart-turn-v3.2-gpu.onnx",
     "TurnThreads": 2,
 
-    "SpeechModelPath": "/var/lib/tks-voice/models/kokoro.onnx",
+    // What speaks, and its model. "mesm" is mesm-tts Heart: Kokoro's af_heart, distilled, on one processor
+    // thread and none of the card. "kokoro" is Kokoro itself with every voice it ships, on the card: it
+    // needs its own SpeechModelPath (/var/lib/tks-voice/models/kokoro.onnx, fetched with
+    // TKS_SPEECH_KOKORO=1 deploy/fetch-models.sh) and a GpuBudgetMiB of 1648, here and in tks-gpu's settings.
+    "Synthesiser": "mesm",
+    "SpeechModelPath": "/var/lib/tks-voice/models/mesm-heart-v2g.onnx",
+
+    // Kokoro only, as are the two below.
     "SpeakUseGpu": true,
 
     // What keeps synthesis inside the lease. The model's allocator holds at most SpeakGpuMemoryMiB (its
@@ -29,7 +36,7 @@
     "SpeakGpuMemoryMiB": 704,
     "SpeakSegmentTokens": 96,
 
-    // The voice every surface on this host speaks in. Kokoro's best-graded voice, and the one thing
+    // The voice every surface on this host speaks in. mesm-tts has this one voice. It is the one thing
     // that makes an assistant sound the same in Discord as it does in a browser — surfaces ask for
     // "this host's voice" rather than naming one, so there is nothing to keep in step.
     "Voice": "af_heart",
@@ -41,7 +48,7 @@
     "SpeechRate": 100,
 
     // How long to stay loaded with nothing to say. Zero stays. Ending the process is the only thing
-    // that returns the 1.6GB and the gigabyte of video memory the models cost — unloading inside a
+    // that returns the host and video memory the models on the card cost — unloading inside a
     // running process does not, because the CUDA runtime behind them is resident for the life of the
     // process. Nothing is lost by exiting: systemd holds the socket, and the next request starts this
     // again at the cost of a few seconds' loading, which the assistant harness hides by waking the
@@ -58,10 +65,10 @@
     // the memory.
     "GpuSocketPath": "/run/tks-gpu/gpu.sock",
 
-    // The video memory in MiB the models need at their peak, recognising and speaking at the same
-    // time, measured on this card. It is what the broker is asked to set aside, and it matches the voice
+    // The video memory in MiB the models on the card need at their peak, measured on this card: whisper
+    // recognising and scanning. It is what the broker is asked to set aside, and it matches the voice
     // tenant's budget in tks-gpu's settings.
-    "GpuBudgetMiB": 1648
+    "GpuBudgetMiB": 928
   },
 
   "Logging": {

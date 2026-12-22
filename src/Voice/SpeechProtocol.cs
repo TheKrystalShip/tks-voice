@@ -165,6 +165,17 @@ public static class SpeechProtocol
         /// and one that names a request already finished does nothing.
         /// </remarks>
         Abandon = 19,
+
+        /// <summary>
+        /// Get ready to speak, and nothing more. Answered with <see cref="Ready"/>.
+        /// </summary>
+        /// <remarks>
+        /// For a surface that is about to say something and is not listening. A voice that runs on the
+        /// processor loads without a place on the card and without the recogniser, which <see cref="Wake"/>
+        /// loads too. A daemon that does not know this message drops it, and loads the voice at the first
+        /// sentence.
+        /// </remarks>
+        WakeToSpeak = 20,
     }
 
     /// <summary>

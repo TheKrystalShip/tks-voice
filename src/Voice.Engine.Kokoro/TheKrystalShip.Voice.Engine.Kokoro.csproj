@@ -13,7 +13,7 @@
          to listen should not be carrying them. Registering this package IS how a host turns synthesis
          on; there is no setting. -->
     <PackageId>TheKrystalShip.Voice.Engine.Kokoro</PackageId>
-    <Version>3.0.0</Version>
+    <Version>3.1.0</Version>
     <Authors>Heisenberg</Authors>
     <Description>Kokoro speech synthesis for TheKrystalShip.Voice.Engine: registered by a host that answers out loud, and absent entirely from one that does not.</Description>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
@@ -28,6 +28,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Voice.Tests" />
+    <!-- mesm-tts is a student of Kokoro: it reads the same tokens and is spoken with the same pauses. -->
+    <InternalsVisibleTo Include="TheKrystalShip.Voice.Engine.Mesm" />
   </ItemGroup>
 
   <ItemGroup>

@@ -8,6 +8,41 @@ A bracketed heading is the library release line, tagged `v<version>`. The daemon
 models package (`models-v`) are released on their own tags, and a heading prefixed with the package
 name belongs to that clock.
 
+## [4.1.0] - 2026-12-22
+
+### Added
+
+- `TheKrystalShip.Voice.Engine.Mesm` 1.0.0: mesm-tts Heart, Kokoro's `af_heart` voice distilled to 2.3 MB, on
+  one processor thread. It reads Kokoro's tokens and is trimmed and paused as Kokoro is.
+- `TheKrystalShip.Voice` 2.3.0: `SpeechProtocol.Kind.WakeToSpeak` (20) and `SpeechClient.WakeToSpeak`, which get
+  the voice ready and leave the card and the recogniser alone where the voice runs on the processor.
+- `TheKrystalShip.Voice.Engine` 4.1.0: `ISynthesiserFactory.UsesCard`, `Voices` and `VoiceNamed`, default members
+  that describe Kokoro. A synthesiser that does not use the card loads on its own, takes no place on the card and
+  does not load the recogniser. `SpeakingLane` is the queue and the tally every synthesiser says its sentences in.
+- `TheKrystalShip.Voice.Engine.Kokoro` 3.1.0: says whether it uses the card, and shares its trimming and pauses.
+
+### Fixed
+
+- A daemon asked for the card back could exit between finishing an answer and sending it. It waits up to two
+  seconds for finished answers to be read.
+
+## Daemon 3.0.0 - 2026-12-22
+
+### Changed
+
+- **Breaking:** mesm-tts speaks by default (`Speech:Synthesiser`, `mesm` or `kokoro`), with `Speech:SpeechModelPath`
+  naming its model. It has one voice, `af_heart`; a host that set `Speech:Voice` to another stays silent until it
+  chooses `kokoro`. Over 158 sentences of real replies a sentence takes a median of 45 ms, against 550 ms for
+  Kokoro on the same card and host.
+- The voice lease is 928 MiB (`Speech:GpuBudgetMiB`, matching tks-gpu 1.0.6).
+
+## Models 2.0.0 - 2026-12-22
+
+### Changed
+
+- mesm-tts Heart v2g takes Kokoro's place in the package. `TKS_SPEECH_KOKORO=1 fetch-models.sh` fetches Kokoro for a
+  host that speaks with it.
+
 ## [4.0.0] - 2026-12-22
 
 ### Added

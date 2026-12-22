@@ -8,9 +8,8 @@ using Microsoft.Win32.SafeHandles;
 using TheKrystalShip.Voice;
 using TheKrystalShip.Voice.Daemon;
 using TheKrystalShip.Voice.Engine;
-using TheKrystalShip.Voice.Engine.Kokoro;
 
-// tks-voice — the host's speech engine: one process holding whisper and kokoro, serving every
+// tks-voice — the host's speech engine: one process holding whisper and a synthesiser, serving every
 // surface that listens or speaks over a unix socket.
 //
 // It exists as its own process for one measured reason: the models cost about 1.6GB of host memory
@@ -75,13 +74,22 @@ using Socket? listener = Listen(options, logger);
 if (listener is null) return 1;
 
 // This host answers out loud: it is the voice every surface speaks with, so it registers a
-// synthesiser. A host that only listens registers none and carries none of Kokoro's weight.
+// synthesiser, the one its settings name. A name that is neither stops the daemon here, because a host that
+// speaks in something other than what it was told is harder to notice than one that does not start.
+if (options.ForSpeaking() is not { } synthesis)
+{
+    logger.LogError(
+        "Speech: Speech:Synthesiser is '{Synthesiser}'. It is {Mesm} or {Kokoro}",
+        options.Synthesiser, SpeechOptions.Mesm, SpeechOptions.Kokoro);
+    return 1;
+}
+
 // The card is shared with whatever else the host runs on it. The broker is optional: with none answering,
 // every piece of work is granted at once and nothing waits.
 await using GpuSpeechCard? card = GpuSpeechCard.For(options, loggers);
 
 await new SpeechServer(
-        listener, options.ForEngine(), new TksVoiceHealth(logger), logger, new KokoroSynthesis(), card)
+        listener, options.ForEngine(), new TksVoiceHealth(logger), logger, synthesis, card)
     .RunAsync(stopping.Token);
 return 0;
 

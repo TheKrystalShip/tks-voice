@@ -35,7 +35,10 @@ public sealed record SpeechStatus
     /// <summary>When this daemon process started — what every counter below is counted since.</summary>
     public DateTimeOffset StartedAt { get; init; }
 
-    /// <summary>Whether the models are in memory. False is this daemon at rest, not a fault.</summary>
+    /// <summary>
+    /// Whether every model is in memory. False is this daemon at rest, not a fault. A voice that runs on the
+    /// processor loads on its own, so <see cref="Speaking"/> may be available while this is false.
+    /// </summary>
     public bool Loaded { get; init; }
 
     /// <summary>When they were loaded. Null while nothing has needed them.</summary>

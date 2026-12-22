@@ -66,6 +66,18 @@ public interface ISynthesiser : IDisposable
 /// </remarks>
 public interface ISynthesiserFactory
 {
+    /// <summary>
+    /// Whether what this makes runs on the card. One that does not is loaded and used without a place on
+    /// it, and without loading the recogniser that does need one.
+    /// </summary>
+    bool UsesCard(SpeechEngineOptions options) => true;
+
+    /// <summary>The voices it can speak in, best first.</summary>
+    IReadOnlyList<string> Voices => InstalledVoices.Offered();
+
+    /// <summary>The voice called <paramref name="name"/> as it is spelled here, or null when there is none.</summary>
+    string? VoiceNamed(string? name) => Path.GetFileNameWithoutExtension(InstalledVoices.Find(name));
+
     /// <summary>Loads a synthesiser. Called once, when the engine loads its models.</summary>
     ISynthesiser Create(SpeechEngineOptions options, string voice, ILogger logger);
 

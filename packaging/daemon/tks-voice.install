@@ -1,6 +1,6 @@
 # The service is socket-activated: the SOCKET is the unit to enable, and an inactive .service is the
 # resting state. It wakes on the first connection and exits again after Speech__IdleMinutes, which is
-# the only thing that returns the ~1.6GB and ~1.1GB of video memory the models cost.
+# the only thing that returns the host and video memory the models cost.
 #
 # post_install only: an administrator's enable or disable survives every later version.
 

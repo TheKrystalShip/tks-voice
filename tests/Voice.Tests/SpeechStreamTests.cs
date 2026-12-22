@@ -16,40 +16,79 @@ namespace Voice.Tests;
 /// A sentence sent as it is made, through the real server and the real client over a socket of the test's
 /// own. The synthesiser is scripted: each slice is made when the test says so.
 /// </summary>
-public sealed class SpeechStreamTests : IAsyncDisposable
+public sealed class SpeechStreamTests : IAsyncLifetime
 {
     /// <summary>What a test that has gone wrong is ended by. No passing test waits for it.</summary>
     private static readonly TimeSpan Hung = TimeSpan.FromSeconds(30);
 
     private readonly string _directory = Directory.CreateTempSubdirectory("tks-voice-").FullName;
-    private readonly CancellationTokenSource _stopping = new();
     private readonly Script _script = new();
-    private readonly SpeechClient _client;
-    private readonly Socket _listener;
-    private readonly Task _serving;
-    private readonly string _path;
+    private readonly Card _card = new();
+    private Running _server = null!;
+    private SpeechClient _client = null!;
 
-    public SpeechStreamTests()
+    public Task InitializeAsync()
     {
-        _path = Path.Combine(_directory, "voice.sock");
-        _listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        _listener.Bind(new UnixDomainSocketEndPoint(_path));
-        _listener.Listen(4);
-
-        var options = new SpeechEngineOptions { SocketPath = _path, IdleMinutes = 0 };
-        _serving = new SpeechServer(
-            _listener, options, NullSpeechHealth.Instance, NullLogger.Instance, _script).RunAsync(_stopping.Token);
-        _client = new SpeechClient(_path);
+        _server = Start("voice.sock");
+        _client = new SpeechClient(_server.Path);
+        return Task.CompletedTask;
     }
 
-    public async ValueTask DisposeAsync()
+    public async Task DisposeAsync()
     {
         await _client.DisposeAsync();
-        await _stopping.CancelAsync();
-        await _serving.WaitAsync(Hung);
-        _listener.Dispose();
-        _stopping.Dispose();
+        await _server.DisposeAsync();
         Directory.Delete(_directory, recursive: true);
+    }
+
+    private Running Start(string name)
+    {
+        string path = Path.Combine(_directory, name);
+        var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        listener.Bind(new UnixDomainSocketEndPoint(path));
+        listener.Listen(4);
+
+        var stopping = new CancellationTokenSource();
+        var options = new SpeechEngineOptions { SocketPath = path, IdleMinutes = 0 };
+        Task serving = new SpeechServer(
+            listener, options, NullSpeechHealth.Instance, NullLogger.Instance, _script, _card).RunAsync(stopping.Token);
+
+        return new Running(path, listener, serving, stopping);
+    }
+
+    /// <summary>A server serving on a socket of its own.</summary>
+    private sealed class Running(string path, Socket listener, Task serving, CancellationTokenSource stopping)
+        : IAsyncDisposable
+    {
+        public string Path => path;
+
+        public async ValueTask DisposeAsync()
+        {
+            await stopping.CancelAsync();
+            await serving.WaitAsync(Hung);
+            listener.Dispose();
+            stopping.Dispose();
+        }
+    }
+
+    /// <summary>A shared card that grants everything and remembers what asked.</summary>
+    private sealed class Card : ISpeechCard
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _asked = new();
+
+        public IReadOnlyCollection<string> Asked => _asked;
+
+        public Func<CancellationToken, Task>? Release { get; private set; }
+
+        public bool Arbitrated => true;
+
+        public ValueTask<IAsyncDisposable> BeginAsync(string job, CancellationToken cancellationToken)
+        {
+            _asked.Enqueue(job);
+            return SoleOccupant.Instance.BeginAsync(job, cancellationToken);
+        }
+
+        public void OnReleasing(Func<CancellationToken, Task> release) => Release = release;
     }
 
     [Fact]
@@ -163,7 +202,7 @@ public sealed class SpeechStreamTests : IAsyncDisposable
     {
         // A connection whose owner asks and then reads nothing, given more than a socket buffers.
         using var stuck = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        await stuck.ConnectAsync(new UnixDomainSocketEndPoint(_path));
+        await stuck.ConnectAsync(new UnixDomainSocketEndPoint(_server.Path));
         await using var stream = new NetworkStream(stuck);
         await SpeechProtocol.WriteAsync(stream, SpeechProtocol.Kind.SynthesizeStream,
             SpeechProtocol.SynthesizeStream(1, "", "Never read."));
@@ -207,6 +246,54 @@ public sealed class SpeechStreamTests : IAsyncDisposable
         lane.Busy.Should().BeFalse();
         (lane.Done, lane.Failed, lane.Abandoned).Should().Be((1, 0, 1));
         (lane.MeanMilliseconds, lane.MeanFirstAudioMilliseconds).Should().Be((500, 60));
+    }
+
+    [Fact]
+    public async Task AVoiceOnTheProcessorSpeaksWithoutTheCardOrTheRecogniser()
+    {
+        await SaysAsync("No card.", [1, 2]);
+
+        _card.Asked.Should().BeEmpty();
+        (await _client.StatusAsync())!.Loaded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AVoiceOnTheCardWaitsForItsPlace()
+    {
+        _script.OnCard = true;
+        await using Running server = Start("card.sock");
+        await using var client = new SpeechClient(server.Path);
+
+        Task<byte[]?> saying = client.SynthesizeAsync("On the card.");
+        Sentence sentence = await _script.NextAsync();
+        sentence.Make([1, 2]);
+        sentence.End(SpeechProtocol.Outcome.Done);
+
+        (await saying.WaitAsync(Hung)).Should().Equal(1, 2);
+        _card.Asked.Should().ContainSingle().Which.Should().StartWith("synthesize");
+    }
+
+    [Fact]
+    public async Task GivingTheCardBackFinishesTheSentenceBeingSaid()
+    {
+        Task<byte[]?> saying = _client.SynthesizeAsync("Nearly done.");
+        Sentence sentence = await _script.NextAsync();
+
+        Task releasing = _card.Release!(CancellationToken.None);
+        sentence.Make([1, 2]);
+        sentence.End(SpeechProtocol.Outcome.Done);
+
+        await releasing.WaitAsync(Hung);
+        (await saying.WaitAsync(Hung)).Should().Equal(1, 2);
+    }
+
+    [Fact]
+    public async Task TheVoicesOfferedAreTheSynthesisers()
+    {
+        (_, IReadOnlyList<string> voices) = await _client.VoicesAsync();
+        voices.Should().Equal("scripted");
+        (await _client.SpeakAsAsync("af_bella")).Changed.Should().BeFalse();
+        (await _client.SpeakAsAsync("SCRIPTED")).Should().Be((true, "scripted"));
     }
 
     private async Task SaysAsync(string text, byte[] audio)
@@ -272,6 +359,15 @@ public sealed class SpeechStreamTests : IAsyncDisposable
         public string Runtime => "cpu";
 
         public string Detail => "scripted";
+
+        public bool OnCard { get; set; }
+
+        public bool UsesCard(SpeechEngineOptions options) => OnCard;
+
+        public IReadOnlyList<string> Voices => ["scripted"];
+
+        public string? VoiceNamed(string? name) =>
+            "scripted".Equals(name, StringComparison.OrdinalIgnoreCase) ? "scripted" : null;
 
         public async Task<Sentence> NextAsync() => await _asked.Reader.ReadAsync().AsTask().WaitAsync(Hung);
 

@@ -32,7 +32,9 @@ namespace TheKrystalShip.Voice.Engine;
 /// <b>The card may be shared.</b> When an <see cref="ISpeechCard"/> arbitrates it, each recognition,
 /// synthesis and wake waits for its place before it loads or uses the models, and a scan, which never
 /// waits, is turned away while the models are not on the card. When the card is asked back the daemon
-/// finishes what is running, answers what had not started as busy, frees the models and exits.
+/// finishes what is running, answers what had not started as busy, frees the models and exits. A synthesiser
+/// that runs on the processor (<see cref="ISynthesiserFactory.UsesCard"/>) is outside all of it but the last:
+/// it loads on its own, waits for no place, and a sentence it is on is finished before the daemon exits.
 /// </para>
 /// </remarks>
 public sealed class SpeechServer(
@@ -44,6 +46,11 @@ public sealed class SpeechServer(
     ISpeechCard? card = null)
 {
     private readonly SemaphoreSlim _loading = new(1, 1);
+    private readonly SemaphoreSlim _loadingVoice = new(1, 1);
+
+    /// <summary>Whether speaking takes the card. A voice on the processor is loaded and used without it.</summary>
+    private readonly bool _speaksOnCard = synthesis?.UsesCard(options) == true;
+
     private readonly RecognitionGate _cardTurn = new();
     private readonly CardGate _card = new(card ?? SoleOccupant.Instance);
     private CancellationTokenSource? _exit;
@@ -67,44 +74,28 @@ public sealed class SpeechServer(
     /// <para>
     /// The processor fallback is a real degradation and not an implementation detail. These models are
     /// the reason this leaf exists on a machine with a GPU, and a host quietly recognising speech on
-    /// the CPU is slower in a way that every surface waiting on it feels.
+    /// the CPU is slower in a way that every surface waiting on it feels. A model made for the processor has
+    /// no accelerator to have missed, and names none.
     /// </para>
     /// </remarks>
-    private void ReportEngines(SpeechRecogniser ears, ISynthesiser? mouth)
+    private void Report(
+        string component, string? accelerator, bool available, string runtime, string detail, string cost)
     {
-        Report(SpeechComponents.Hearing, ears.IsAvailable, ears.Runtime, ears.Detail,
-            "nothing said to this host will be understood");
-
-        // A host configured never to speak reports nothing about speaking. Reporting it impaired
-        // would be reporting a fault against a host that is doing exactly what it was asked to do,
-        // and it would sit in whatever reads these findings for as long as the host runs.
-        if (mouth is not null)
+        if (!available)
         {
-            Report(SpeechComponents.Speaking, mouth.IsAvailable, mouth.Runtime, mouth.Detail,
-                "every answer stays in text");
+            lifecycle.MarkDegraded(component, $"{detail} — {cost}");
+            return;
         }
 
-        void Report(string component, bool available, string runtime, string detail, string cost)
-        {
-            if (!available)
-            {
-                lifecycle.MarkDegraded(component, $"{detail} — {cost}");
-                return;
-            }
+        lifecycle.MarkRecovered(component);
+        if (accelerator is null) return;
 
-            lifecycle.MarkRecovered(component);
-
-            // A model that loaded on the processor is working and slow, which is a different fact from
-            // one that did not load — so it is a finding on its own component rather than on this one.
-            string accelerator = component == SpeechComponents.Hearing
-                ? SpeechComponents.HearingAccelerator
-                : SpeechComponents.SpeakingAccelerator;
-
-            if (runtime.Equals("cpu", StringComparison.OrdinalIgnoreCase))
-                lifecycle.MarkDegraded(accelerator, $"running on the processor: {detail}");
-            else
-                lifecycle.MarkRecovered(accelerator);
-        }
+        // A model that loaded on the processor is working and slow, which is a different fact from one that
+        // did not load — so it is a finding on its own component rather than on this one.
+        if (runtime.Equals("cpu", StringComparison.OrdinalIgnoreCase))
+            lifecycle.MarkDegraded(accelerator, $"running on the processor: {detail}");
+        else
+            lifecycle.MarkRecovered(accelerator);
     }
 
     /// <summary>
@@ -116,6 +107,13 @@ public sealed class SpeechServer(
     /// It is the connection list the kernel already has, kept in a form that can be reported.
     /// </remarks>
     private readonly ConcurrentDictionary<long, string> _surfaces = new();
+
+    /// <summary>The requests of every surface that have not been answered yet.</summary>
+    private readonly ConcurrentDictionary<Task, bool> _unanswered = new();
+
+    /// <summary>How long a daemon giving the card back waits for finished answers to be read.</summary>
+    private static readonly TimeSpan LastWords = TimeSpan.FromSeconds(2);
+
     private readonly DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
 
     private long _nextSurface;
@@ -242,6 +240,9 @@ public sealed class SpeechServer(
                         finished.Dispose();
                 }, ct);
 
+                _unanswered[answer] = true;
+                _ = answer.ContinueWith(done => _unanswered.TryRemove(done, out _), TaskScheduler.Default);
+
                 lock (answering)
                 {
                     answering.RemoveAll(t => t.IsCompleted);
@@ -336,6 +337,17 @@ public sealed class SpeechServer(
                             ? SpeechProtocol.Ready(id, _ears?.IsAvailable == true, _mouth?.IsAvailable == true, Describe())
                             : SpeechProtocol.Ready(id, false, false, "the card is not available to speech right now"),
                         ct);
+                    break;
+                }
+
+                case SpeechProtocol.Kind.WakeToSpeak:
+                {
+                    uint id = SpeechProtocol.IdOf(payload);
+                    bool woke = await SpeakingAsync("wake", _ => Task.CompletedTask, ct);
+
+                    await SendAsync(stream, writing, SpeechProtocol.Kind.Ready,
+                        SpeechProtocol.Ready(id, _ears?.IsAvailable == true, woke && _mouth?.IsAvailable == true,
+                            woke ? Describe() : "the card is not available to speech right now"), ct);
                     break;
                 }
 
@@ -459,7 +471,7 @@ public sealed class SpeechServer(
 
                     await SendAsync(stream, writing, SpeechProtocol.Kind.VoiceList,
                         SpeechProtocol.VoiceList(
-                            id, SpeechProtocol.Outcome.Done, _voice, InstalledVoices.Offered()), ct);
+                            id, SpeechProtocol.Outcome.Done, _voice, Voices), ct);
                     break;
                 }
 
@@ -480,7 +492,7 @@ public sealed class SpeechServer(
                     SpeechProtocol.Outcome outcome = SpeakAs(wanted);
 
                     await SendAsync(stream, writing, SpeechProtocol.Kind.VoiceList,
-                        SpeechProtocol.VoiceList(id, outcome, _voice, InstalledVoices.Offered()), ct);
+                        SpeechProtocol.VoiceList(id, outcome, _voice, Voices), ct);
                     break;
                 }
 
@@ -515,10 +527,8 @@ public sealed class SpeechServer(
     {
         (SpeechProtocol.Outcome outcome, byte[] audio) = (SpeechProtocol.Outcome.Busy, []);
 
-        await _card.RunAsync("synthesize", async token =>
+        await SpeakingAsync("synthesize", async token =>
         {
-            await LoadedAsync(token);
-
             (outcome, audio) = _mouth is null
                 ? (SpeechProtocol.Outcome.Unavailable, [])
                 : await _mouth.SayAsync(text, VoiceFor(named), token);
@@ -579,10 +589,8 @@ public sealed class SpeechServer(
             SpeechProtocol.Outcome said = SpeechProtocol.Outcome.Busy;
             try
             {
-                await _card.RunAsync("synthesize", async token =>
+                await SpeakingAsync("synthesize", async token =>
                 {
-                    await LoadedAsync(token);
-
                     said = _mouth is null
                         ? SpeechProtocol.Outcome.Unavailable
                         : await _mouth.SayAsync(
@@ -604,6 +612,63 @@ public sealed class SpeechServer(
     }
 
     /// <summary>
+    /// Runs <paramref name="work"/> with the voice loaded, in its place on the card when the voice runs there.
+    /// False when it was turned away because the card was asked back.
+    /// </summary>
+    private async Task<bool> SpeakingAsync(string kind, Func<CancellationToken, Task> work, CancellationToken ct)
+    {
+        if (_speaksOnCard || synthesis is null)
+        {
+            return await _card.RunAsync(kind, async token =>
+            {
+                await LoadedAsync(token);
+                await work(token);
+            }, ct);
+        }
+
+        // Counted as running, so a daemon giving the card back finishes this sentence first, and without a
+        // ticket, because it needs nothing the broker hands out.
+        if (!_card.TryEnter()) return false;
+        try
+        {
+            await VoiceLoadedAsync(ct);
+            await work(ct);
+            return true;
+        }
+        finally
+        {
+            _card.Exit();
+        }
+    }
+
+    /// <summary>Loads the voice, once. A host that registered no synthesiser has none to load.</summary>
+    private async Task VoiceLoadedAsync(CancellationToken ct)
+    {
+        if (synthesis is null || _mouth is not null) return;
+
+        await _loadingVoice.WaitAsync(ct);
+        try
+        {
+            if (_mouth is not null) return;
+
+            ISynthesiser mouth = synthesis.Create(options, _voice, logger, _cardTurn);
+            _mouth = mouth;
+
+            // A host configured never to speak reports nothing about speaking: reporting it impaired would be
+            // reporting a fault against a host that is doing exactly what it was asked to do.
+            Report(SpeechComponents.Speaking, _speaksOnCard ? SpeechComponents.SpeakingAccelerator : null,
+                mouth.IsAvailable, mouth.Runtime, mouth.Detail, "every answer stays in text");
+        }
+        finally
+        {
+            _loadingVoice.Release();
+        }
+    }
+
+    /// <summary>The voices this host can speak in, best first.</summary>
+    private IReadOnlyList<string> Voices => synthesis?.Voices ?? [];
+
+    /// <summary>
     /// The voice a request is said in. An empty name is a surface asking for this host's voice, which is what
     /// they all should do: the point of the setting is that they agree without coordinating.
     /// </summary>
@@ -619,17 +684,15 @@ public sealed class SpeechServer(
     /// </remarks>
     private SpeechProtocol.Outcome SpeakAs(string wanted)
     {
-        string? file = InstalledVoices.Find(wanted);
-        if (file is null)
+        if (synthesis?.VoiceNamed(wanted) is not { } named)
         {
             logger.LogWarning(
                 "Speech: asked to speak as '{Voice}', which this host does not have. Installed: {Installed}",
-                wanted, string.Join(", ", InstalledVoices.All()));
+                wanted, string.Join(", ", Voices));
 
             return SpeechProtocol.Outcome.Unavailable;
         }
 
-        string named = Path.GetFileNameWithoutExtension(file);
         if (!named.Equals(_voice, StringComparison.OrdinalIgnoreCase))
         {
             _voice = named;
@@ -736,6 +799,11 @@ public sealed class SpeechServer(
             return Task.CompletedTask;
         });
 
+        // The work is done and its answers may still be on their way out, and exiting closes the connections
+        // under them. Bounded, because a surface that has stopped reading must not keep the card from whoever
+        // asked for it.
+        await Task.WhenAny(Task.WhenAll(_unanswered.Keys), Task.Delay(LastWords));
+
         if (_exit is { } exit) await exit.CancelAsync();
     }
 
@@ -759,14 +827,14 @@ public sealed class SpeechServer(
             // to load and nothing of one linked into the process. The protocol has always had an
             // answer for a host that cannot speak, so nothing above this notices which kind of host
             // it is talking to.
-            ISynthesiser? mouth = synthesis?.Create(options, _voice, logger, _cardTurn);
+            await VoiceLoadedAsync(ct);
+            ISynthesiser? mouth = _mouth;
 
             // The end-of-turn model is optional and rides on the processor: a host without it recognises
             // as it always has and gives no verdict.
             var turn = new TurnVerdict(options.TurnModelPath, options.TurnThreads, logger);
             timer.Stop();
 
-            _mouth = mouth;
             _turn = turn;
             _ears = ears;
             _loadMilliseconds = (int)timer.ElapsedMilliseconds;
@@ -777,7 +845,8 @@ public sealed class SpeechServer(
                 ears.IsAvailable ? "hearing" : "deaf",
                 mouth is null ? "no synthesiser" : mouth.IsAvailable ? "speaking" : "silent");
 
-            ReportEngines(ears, mouth);
+            Report(SpeechComponents.Hearing, SpeechComponents.HearingAccelerator,
+                ears.IsAvailable, ears.Runtime, ears.Detail, "nothing said to this host will be understood");
         }
         finally
         {
@@ -858,7 +927,7 @@ public sealed class SpeechServer(
         Surfaces = [.. _surfaces.Values.Order(StringComparer.Ordinal)],
         SpeakingVoice = _voice,
         ConfiguredVoice = options.Voice,
-        InstalledVoices = InstalledVoices.All().Count(),
+        InstalledVoices = Voices.Count,
         // A lane that has not been loaded still knows its model path, so the file it is waiting on can
         // be reported as present or missing before anything has needed it.
         Hearing = _ears?.Reported() ?? Waiting(options.ModelPath),
