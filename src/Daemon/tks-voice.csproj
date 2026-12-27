@@ -12,7 +12,9 @@
 
     <!-- The daemon's own version clock, on the daemon-v tag prefix. The libraries beside it are NuGet
          packages on the v line and each carry a version of their own. -->
-    <Version>3.0.0</Version>
+    <Version>3.0.1</Version>
+    <!-- What Windows calls the program, in Task Manager among others. -->
+    <AssemblyTitle>TKS Assistant – voice</AssemblyTitle>
 
     <!-- Framework-dependent single-file deploy: the host has the .NET 10 runtime, so it is not
          bundled. The RID is supplied at publish time (deploy/deploy.sh passes -r linux-x64). -->

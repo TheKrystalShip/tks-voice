@@ -8,6 +8,11 @@ A bracketed heading is the library release line, tagged `v<version>`. The daemon
 models package (`models-v`) are released on their own tags, and a heading prefixed with the package
 name belongs to that clock.
 
+## Daemon 3.0.1 - 2026-12-27
+
+### Changed
+- On Windows the daemon is called "TKS Assistant – voice" in Task Manager.
+
 ## [4.1.0] - 2026-12-22
 
 ### Added
