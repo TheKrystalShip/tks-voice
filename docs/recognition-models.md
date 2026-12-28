@@ -83,3 +83,32 @@ Redux's published speed needs Moondream's own runtime and AVX-512, and it does w
 
 If whisper's accuracy or its video memory becomes a problem, Ultra on the processor is the one to measure first.
 Qwen3-ASR takes hotwords in sherpa-onnx but needs a second model for timestamps.
+
+## What makes whisper faster here, measured
+
+Measured through whisper.cpp's C interface on an RTX 3080 Ti under Windows: 71 LibriSpeech recordings of 1.6 to 15 s (read aloud, clean), 16 spoken commands with
+host names, and 16 clips of noise. Wrong words are counted against the transcripts as they are spelled, so "Mr." for "mister" counts, for every row alike.
+
+**Where a pass spends its time** (`small.en`): 74% writing the words, about 3 ms for each token; 14% encoding the audio, 13 ms for the whole 30 s window; 8% choosing tokens and 4% the
+spectrogram, both on the processor. On a phone or a processor the encoder dominates, which is what most advice is written for.
+
+| Changed | Median | Wrong words | |
+| --- | ---: | ---: | --- |
+| as it runs (whisper.cpp 1.8.5, flash attention) | 103 ms | 5.5% | |
+| the state kept between passes | 93 ms | 5.5% | Whisper.net makes and frees it for each pass, 1.9.6 too |
+| and whisper.cpp 1.9.6 | 88-93 ms | 5.2% | flash attention no longer attends to padding (whisper.cpp #4127) |
+| the window cut to the clip's length + 128 | 81 ms | 15.8% | 7.0% with 1.9.6; now and then a pass of 2 to 5 s |
+| no flash attention | +45% | | |
+| `small.en` in q8 | +21% | | |
+| no timestamps, one segment, more threads | the same | | |
+| `base.en` | 65 ms | 9.7% | |
+| `distil-small.en` | 54 ms | 6.1% | takes no names from the prompt: 7 of 16 commands right, against 15 |
+| `large-v3-turbo` q5 | 96 ms | 4.1% | |
+| `large-v3-turbo` retrained for short windows (`acft`, q8), length + 128 | 61 ms | 4.3% | 14 of 16 commands; about 370 MiB more on the card |
+
+**Why the retrained turbo is not the recogniser.** On noise it writes "Thank you." and "The", where `small.en` writes a note such as `[BLANK_AUDIO]`, which is taken out. Its no-speech
+probability reads 0.00 for noise and speech alike, so it does not tell them apart. It also needs the temperature fallback off, or a lone "Stop." comes back many times over.
+
+**Handing the decoder the words two looks agree on** takes a look at an unfinished sentence from 74 to 41 ms, and keeps early mistakes: 19% wrong words.
+
+**A card that has idled for 1.5 s adds about 65 ms** to the next pass, whichever the model.
