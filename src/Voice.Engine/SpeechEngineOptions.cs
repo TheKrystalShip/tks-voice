@@ -127,6 +127,11 @@ public sealed class SpeechEngineOptions
     public bool FlashAttention { get; set; } = true;
 
     /// <summary>
+    /// Whether the recogniser keeps its working memory on the card between passes. It never does where the voice speaks on the card too.
+    /// </summary>
+    public bool KeepMemory { get; set; } = true;
+
+    /// <summary>
     /// The Kokoro model used to synthesise speech. Ignored when the host registers no synthesiser.
     /// </summary>
     public string SpeechModelPath { get; set; } = string.Empty;

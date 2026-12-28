@@ -35,6 +35,12 @@ internal sealed class SpeechOptions
     public bool FlashAttention { get; set; } = true;
 
     /// <summary>
+    /// Whether whisper keeps its working memory between recordings, about 250 MiB of the card. Without it each recording makes the
+    /// memory and gives it back, which takes about 10 ms. A voice that speaks on the card needs the memory itself, so there it is always given back.
+    /// </summary>
+    public bool KeepMemory { get; set; } = true;
+
+    /// <summary>
     /// Smart Turn's fp32 model, which answers a recognition request that asks whether the turn is
     /// finished. Empty, or a missing file, is a daemon that gives no verdict.
     /// </summary>
@@ -157,6 +163,7 @@ internal sealed class SpeechOptions
         ModelPath = ModelPath,
         UseGpu = UseGpu,
         FlashAttention = FlashAttention,
+        KeepMemory = KeepMemory,
         TurnModelPath = TurnModelPath,
         TurnThreads = TurnThreads,
         SpeechModelPath = SpeechModelPath,

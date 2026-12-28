@@ -11,6 +11,10 @@
     // words.
     "FlashAttention": true,
 
+    // Whisper keeps its working memory between recordings: about 250 MiB of the card, for some 10 ms less
+    // on each. Off, the memory is taken for each recording and given back, so the peak is the same.
+    "KeepMemory": true,
+
     // Smart Turn's fp32 model: a recognition request may ask whether the turn is finished, and the
     // verdict is worked out on the processor beside whisper, on this many threads. A missing file is a
     // daemon that gives no verdict. The int8 build is not used: its verdicts differ between runtimes.

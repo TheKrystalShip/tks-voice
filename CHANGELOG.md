@@ -8,6 +8,12 @@ A bracketed heading is the library release line, tagged `v<version>`. The daemon
 models package (`models-v`) are released on their own tags, and a heading prefixed with the package
 name belongs to that clock.
 
+## Daemon 3.2.0, [4.3.0] - 2026-12-28
+
+### Added
+
+- `Speech:KeepMemory`: off, whisper gives its working memory back after each recording. Measured on an RTX 3060, the daemon holds 584 MiB between recordings in place of 838, and 838 while it reads either way.
+
 ## Daemon 3.1.0, [4.2.0] - 2026-12-28
 
 `TheKrystalShip.Voice.Engine` 4.2.0. A finished sentence is answered in 69 ms where it took 94, which is what the end-of-turn verdict takes, and a look at an unfinished one in 69 where it took 112 (RTX 3060, median).

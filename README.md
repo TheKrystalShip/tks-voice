@@ -76,7 +76,8 @@ tenant's budget in tks-gpu's settings). Three things bound it, the second only w
 
 - **One pass on the card at a time.** Where both work on the card, a recognition pass and a piece of synthesis each
   build working memory and free it when they end, and the lease is sized for the larger of the two beside the loaded
-  models. Where the voice speaks on the processor, recognition keeps its working memory from its first pass on.
+  models. Where the voice speaks on the processor, recognition keeps its working memory from its first pass on, unless
+  `Speech:KeepMemory` is off.
   `ICardTurn` (the `RecognitionGate`) is shared by the recogniser and the synthesiser, so the two interleave
   at the grain of a pass and a piece and never hold their working memory together. Recognising while an
   answer is spoken still happens: a read or a scan waits at most one piece, and a piece at most one pass.
