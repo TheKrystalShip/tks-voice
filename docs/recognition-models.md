@@ -94,8 +94,8 @@ spectrogram, both on the processor. On a phone or a processor the encoder domina
 
 | Changed | Median | Wrong words | |
 | --- | ---: | ---: | --- |
-| as it runs (whisper.cpp 1.8.5, flash attention) | 103 ms | 5.5% | |
-| the state kept between passes | 93 ms | 5.5% | Whisper.net makes and frees it for each pass, 1.9.6 too |
+| Whisper.net 1.9.1 (whisper.cpp 1.8.5), flash attention | 103 ms | 5.5% | |
+| the state kept between passes | 93 ms | 5.5% | Whisper.net makes and frees it for each pass; `WhisperModel` keeps it |
 | and whisper.cpp 1.9.6 | 88-93 ms | 5.2% | flash attention no longer attends to padding (whisper.cpp #4127) |
 | the window cut to the clip's length + 128 | 81 ms | 15.8% | 7.0% with 1.9.6; now and then a pass of 2 to 5 s |
 | no flash attention | +45% | | |

@@ -821,7 +821,8 @@ public sealed class SpeechServer(
             var ears = new SpeechRecogniser(
                 options.ModelPath, options.UseGpu, logger, options.NativeLibraryPath,
                 options.Accelerators, options.AudioContextFrames, options.ScanAudioContextFrames,
-                options.FlashAttention, gate: _cardTurn);
+                // A voice on the card needs the memory a pass works in, so there each pass gives it back.
+                options.FlashAttention, gate: _cardTurn, keepState: !_speaksOnCard);
 
             // A host that does not answer out loud registered no synthesiser, so there is nothing
             // to load and nothing of one linked into the process. The protocol has always had an

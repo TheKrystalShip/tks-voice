@@ -7,11 +7,9 @@ namespace TheKrystalShip.Voice.Engine;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Whisper builds its working state, a few hundred megabytes of compute buffers, for each pass and frees it
-/// at the end. When the card cannot give those buffers, whisper hands back a null state and the managed
-/// wrapper passes it straight on to the native pass, which dereferences it: the process dies of a
-/// segmentation fault. Nothing in the process can catch that, so the pass is not started when the memory is
-/// not there, and the request fails instead.
+/// Whisper works in a few hundred megabytes of compute buffers, which it makes for the first pass, or for each where
+/// the voice shares the card. When the card cannot give them, the pass is not started and the request fails: what
+/// else runs on the card would otherwise find it full.
 /// </para>
 /// <para>
 /// Reading the driver's own count of free memory is cheap and says nothing about who will ask next, so this

@@ -8,6 +8,20 @@ A bracketed heading is the library release line, tagged `v<version>`. The daemon
 models package (`models-v`) are released on their own tags, and a heading prefixed with the package
 name belongs to that clock.
 
+## Daemon 3.1.0, [4.2.0] - 2026-12-28
+
+`TheKrystalShip.Voice.Engine` 4.2.0. A finished sentence is answered in 69 ms where it took 94, which is what the end-of-turn verdict takes, and a look at an unfinished one in 69 where it took 112 (RTX 3060, median).
+
+### Added
+
+- **A recording that was read a moment ago, with nothing but a little quiet added since, is answered from that reading.** Whoever cuts sentences at a silence may have one read at its first quiet.
+
+### Changed
+
+- **Whisper's working state is kept between passes** where the voice speaks on the processor. It was made and freed for each. The engine calls whisper.cpp itself; Whisper.net finds and loads the library.
+- A recording read only if the recogniser is idle is not tried again when it is unclear.
+- whisper.cpp 1.9.6 (Whisper.net 1.9.6), whose flash attention does not attend to padding.
+
 ## Daemon 3.0.1 - 2026-12-27
 
 ### Changed

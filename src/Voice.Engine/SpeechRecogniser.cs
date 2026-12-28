@@ -1,10 +1,10 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 using Microsoft.Extensions.Logging;
 
 using Whisper.net.Logger;
 
-using Whisper.net;
 using Whisper.net.LibraryLoader;
 
 namespace TheKrystalShip.Voice.Engine;
@@ -25,12 +25,12 @@ namespace TheKrystalShip.Voice.Engine;
 /// holding opinions about either would be a second place to fix them.
 /// </para>
 /// <para>
-/// <b>One pass at a time, on one of two processors.</b> A whisper processor is not safe to use from
-/// two threads, and the card runs one pass at a time whatever is asked of it. Reads — somebody's
-/// command — use a processor primed with this host's names and sized to the longest command. Scans —
-/// short windows of everyone talking, looked through for words addressed to the host — use a second
-/// processor on the same loaded model, unprimed and sized to the window, and always give way to reads
-/// (<see cref="RecognitionGate"/>). The second processor costs no memory that shows on the card.
+/// <b>One pass at a time, of two kinds.</b> The model is not safe to use from two threads, and the card
+/// runs one pass at a time whatever is asked of it. Reads — somebody's command — are primed with this
+/// host's names and sized to the longest command. Scans — short windows of everyone talking, looked
+/// through for words addressed to the host — are unprimed and sized to the window, and always give way
+/// to reads (<see cref="RecognitionGate"/>). Both use one working state, which is kept between passes
+/// where nothing else of this daemon needs the card's memory.
 /// </para>
 /// </remarks>
 internal sealed class SpeechRecogniser : IDisposable
@@ -38,18 +38,16 @@ internal sealed class SpeechRecogniser : IDisposable
     private readonly ILogger _logger;
     private readonly RecognitionGate _gate;
     private readonly bool _ownsGate;
-    private readonly WhisperFactory? _factory;
+    private readonly WhisperModel? _whisper;
+    private readonly bool _keepState;
+    private readonly ReadBefore _before;
     private readonly LaneTally _tally = new();
     private readonly LaneTally _scanTally = new();
     private readonly string _modelPath;
     private readonly int _audioContextFrames;
     private readonly int _scanAudioContextFrames;
-    private readonly bool _flashAttention;
     private readonly CardRoom _room;
 
-    private WhisperProcessor? _processor;
-    private WhisperProcessor? _scanner;
-    private string _vocabulary = string.Empty;
     private bool _disposed;
 
     public SpeechRecogniser(
@@ -62,11 +60,14 @@ internal sealed class SpeechRecogniser : IDisposable
         int scanAudioContextFrames = 0,
         bool flashAttention = true,
         CardRoom? room = null,
-        RecognitionGate? gate = null)
+        RecognitionGate? gate = null,
+        bool keepState = false,
+        TimeProvider? clock = null)
     {
         _gate = gate ?? new RecognitionGate();
         _ownsGate = gate is null;
-        _flashAttention = flashAttention;
+        _keepState = keepState;
+        _before = new ReadBefore(clock ?? TimeProvider.System);
         _room = room ?? CardRoom.OfTheDriver;
         _logger = logger;
         _modelPath = modelPath ?? string.Empty;
@@ -141,14 +142,12 @@ internal sealed class SpeechRecogniser : IDisposable
         try
         {
             var timer = Stopwatch.StartNew();
-            _factory = WhisperFactory.FromPath(modelPath, new WhisperFactoryOptions { UseFlashAttention = _flashAttention });
-            _processor = Build(string.Empty);
-            _scanner = _scanAudioContextFrames > 0 ? BuildScanner() : null;
+            _whisper = new WhisperModel(modelPath, useGpu: true, flashAttention, nativeLibraryPath);
             timer.Stop();
 
             // What whisper SETTLED on, which is not what was asked for on a host whose driver is
-            // mid-upgrade or which has no card. Read after the factory is built, because that is when
-            // the loader has tried the order above and committed to one. Null is it having recorded
+            // mid-upgrade or which has no card. Read after the model is loaded, because by then the
+            // loader has tried the order above and committed to one. Null is it having recorded
             // nothing, and stays `unknown` — a guess here is exactly the invisible forty-fold
             // difference this exists to catch.
             Runtime = RuntimeOptions.LoadedLibrary switch
@@ -178,16 +177,13 @@ internal sealed class SpeechRecogniser : IDisposable
         {
             Detail = ex.Message;
             _logger.LogError(ex, "Speech: could not load the recognition model at '{Model}'", modelPath);
-            _factory = null;
-            _processor = null;
-            _scanner = null;
         }
     }
 
-    public bool IsAvailable => _processor is not null;
+    public bool IsAvailable => _whisper is not null;
 
     /// <summary>Whether scans can be answered: a model loaded and a scan window configured.</summary>
-    public bool CanScan => _scanner is not null;
+    public bool CanScan => _whisper is not null && _scanAudioContextFrames > 0;
 
     /// <summary>
     /// Which runtime whisper actually loaded on — <c>gpu</c> or <c>cpu</c>.
@@ -239,13 +235,14 @@ internal sealed class SpeechRecogniser : IDisposable
     /// <param name="ifIdle">
     /// Give up rather than queue when a pass is already running. For work that is worth doing and never
     /// worth waiting for: anything speculative that queued would sit in front of somebody's finished
-    /// sentence, spending the wait it was added to shorten.
+    /// sentence, spending the wait it was added to shorten. An unclear one is not tried again either, since
+    /// the next look follows at once, and those tries are what takes seconds.
     /// </param>
     /// <param name="ct">Abandons the pass.</param>
     public async Task<(SpeechProtocol.Outcome Outcome, string Text)> ReadAsync(
         byte[] pcm, string vocabulary, bool ifIdle, CancellationToken ct = default)
     {
-        if (_processor is null) return (SpeechProtocol.Outcome.Unavailable, string.Empty);
+        if (_whisper is null) return (SpeechProtocol.Outcome.Unavailable, string.Empty);
 
         double seconds = pcm.Length / (16000.0 * 2);
 
@@ -274,31 +271,23 @@ internal sealed class SpeechRecogniser : IDisposable
         _tally.Started();
         try
         {
-            if (!HasRoom())
+            // The sentence was read at its first quiet, and only more quiet has come since.
+            string? known = _before.Of(pcm, vocabulary);
+            if (known is null && !HasRoom())
             {
                 _tally.Finished(SpeechProtocol.Outcome.Failed, (int)timer.ElapsedMilliseconds);
                 return (SpeechProtocol.Outcome.Failed, string.Empty);
             }
 
-            Prime(vocabulary);
-            if (_processor is null)
-            {
-                _tally.Finished(SpeechProtocol.Outcome.Unavailable, (int)timer.ElapsedMilliseconds);
-                return (SpeechProtocol.Outcome.Unavailable, string.Empty);
-            }
-
-            using var wav = WavStream(pcm);
-
-            var text = new System.Text.StringBuilder();
-            await foreach (SegmentData segment in _processor.ProcessAsync(wav, ct))
-                text.Append(segment.Text);
+            string text = known ?? (await PassAsync(pcm, new WhisperPass(vocabulary, _audioContextFrames, Retries: !ifIdle), ct)).Text;
+            if (known is null && !ifIdle) _before.Keep(pcm, vocabulary, text);
 
             timer.Stop();
             _tally.Finished(SpeechProtocol.Outcome.Done, (int)timer.ElapsedMilliseconds, seconds);
             _logger.LogDebug(
                 "Speech: read {Seconds:F1}s of audio in {Elapsed}ms", seconds, timer.ElapsedMilliseconds);
 
-            return (SpeechProtocol.Outcome.Done, text.ToString());
+            return (SpeechProtocol.Outcome.Done, text);
         }
         catch (OperationCanceledException)
         {
@@ -331,7 +320,7 @@ internal sealed class SpeechRecogniser : IDisposable
     public async Task<(SpeechProtocol.Outcome Outcome, SpeechScan Scan)> ScanAsync(
         byte[] pcm, CancellationToken ct = default)
     {
-        if (_scanner is null) return (SpeechProtocol.Outcome.Unavailable, SpeechScan.Empty);
+        if (!CanScan) return (SpeechProtocol.Outcome.Unavailable, SpeechScan.Empty);
 
         _scanTally.Queued();
         bool entered;
@@ -361,24 +350,10 @@ internal sealed class SpeechRecogniser : IDisposable
                 return (SpeechProtocol.Outcome.Failed, SpeechScan.Empty);
             }
 
-            using var wav = WavStream(pcm);
-
-            var tokens = new List<SpokenToken>();
-            await foreach (SegmentData segment in _scanner.ProcessAsync(wav, ct))
-            {
-                foreach (WhisperToken token in segment.Tokens ?? [])
-                {
-                    // Whisper's own markers — the start of the text, timestamps, the end — are tokens
-                    // too and are not part of what was said.
-                    if (token.Text is not { Length: > 0 } text
-                        || text.StartsWith("[_", StringComparison.Ordinal)
-                        || text.StartsWith("<|", StringComparison.Ordinal))
-                        continue;
-
-                    // Whisper counts time in hundredths of a second.
-                    tokens.Add(new SpokenToken(text, (int)token.Start * 10, (int)token.End * 10));
-                }
-            }
+            // Whisper's own markers — the start of the text, timestamps, the end — are tokens too and are
+            // not part of what was said.
+            List<SpokenToken> tokens = [.. (await PassAsync(pcm, ScanPass, ct)).Tokens.Where(t =>
+                t.Text.Length > 0 && !t.Text.StartsWith("[_", StringComparison.Ordinal) && !t.Text.StartsWith("<|", StringComparison.Ordinal))];
 
             timer.Stop();
             _scanTally.Finished(SpeechProtocol.Outcome.Done, (int)timer.ElapsedMilliseconds, seconds);
@@ -404,12 +379,12 @@ internal sealed class SpeechRecogniser : IDisposable
     }
 
     /// <summary>
-    /// Whether the card can give a pass its working memory. A pass that cannot get it ends the process, so
-    /// it is not started: the request fails and the daemon keeps serving.
+    /// Whether the card can give a pass its working memory, when it has none yet. Without room the pass is not
+    /// started: the request fails and the daemon keeps serving.
     /// </summary>
     private bool HasRoom()
     {
-        if (Runtime != "gpu" || _room.Enough(out int? free)) return true;
+        if (Runtime != "gpu" || _whisper!.Ready || _room.Enough(out int? free)) return true;
 
         _logger.LogWarning(
             "Speech: not reading — the card has {Free} MiB free and a pass takes {Needed} MiB. "
@@ -417,52 +392,21 @@ internal sealed class SpeechRecogniser : IDisposable
         return false;
     }
 
-    /// <summary>
-    /// Rebuilds the processor when the names to expect have moved.
-    /// </summary>
-    /// <remarks>
-    /// Called with the lock held and on the recognition path, so it does as little as it can: a surface
-    /// sends the same string with every utterance and this compares it, so installing a server costs
-    /// one rebuild and the hundred utterances either side of it cost nothing.
-    /// </remarks>
-    private void Prime(string vocabulary)
+    // A pass keeps its thread for as long as it takes, so it is not run on the caller's.
+    private async Task<(string Text, List<SpokenToken> Tokens)> PassAsync(byte[] pcm, WhisperPass pass, CancellationToken ct)
     {
-        if (_factory is null || vocabulary == _vocabulary) return;
-
         try
         {
-            WhisperProcessor rebuilt = Build(vocabulary);
-            _processor?.Dispose();
-            _processor = rebuilt;
-            _vocabulary = vocabulary;
-
-            _logger.LogInformation(
-                "Speech: primed with {Characters} characters of this host's names", vocabulary.Length);
+            return await Task.Run(() => _whisper!.Run(Samples(pcm), pass, ct), ct);
         }
-        catch (Exception ex)
+        finally
         {
-            // The processor that was working is still in place, so this costs the priming and not the
-            // ability to recognise anything.
-            _logger.LogWarning(ex, "Speech: could not prime the recogniser — carrying on without it");
+            if (!_keepState) _whisper!.Rest();
         }
-    }
-
-    private WhisperProcessor Build(string vocabulary)
-    {
-        WhisperProcessorBuilder builder = _factory!.CreateBuilder().WithLanguage("en");
-
-        // Whisper encodes a thirty-second window whatever it was given, so a host that only ever
-        // hears short commands pays for twenty-nine seconds of silence on every one of them.
-        if (_audioContextFrames > 0)
-        {
-            builder = builder.WithAudioContextSize(_audioContextFrames);
-        }
-
-        return (vocabulary.Length == 0 ? builder : builder.WithPrompt(vocabulary)).Build();
     }
 
     /// <summary>
-    /// The processor scans run on: the same model, sized to a short window and kept from running away.
+    /// What a scan is run with: sized to a short window and kept from running away.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -482,50 +426,16 @@ internal sealed class SpeechRecogniser : IDisposable
     /// that phrase in noise, which is the one mistake a scan cannot afford.
     /// </para>
     /// </remarks>
-    private WhisperProcessor BuildScanner() => _factory!.CreateBuilder()
-        .WithLanguage("en")
-        .WithAudioContextSize(_scanAudioContextFrames)
-        .WithNoContext()
-        .WithSingleSegment()
-        .WithMaxTokensPerSegment(48)
-        .WithTemperatureInc(0)
-        .WithTokenTimestamps()
-        .Build();
+    private WhisperPass ScanPass => new(
+        AudioContextFrames: _scanAudioContextFrames, Retries: false, MaxTokens: 48, SingleSegment: true, TokenTimes: true);
 
-    /// <summary>
-    /// Wraps raw PCM in the WAV header whisper expects.
-    /// </summary>
-    /// <remarks>
-    /// The audio is already 16 kHz mono signed 16-bit, which is whisper's native input, so this adds a
-    /// 44-byte header and copies nothing else — there is no conversion here and there must not be one,
-    /// because a resample at this point would be the second one applied to the same audio.
-    /// </remarks>
-    private static MemoryStream WavStream(byte[] pcm)
+    // 16-bit samples as the fractions whisper takes.
+    private static float[] Samples(byte[] pcm)
     {
-        const int SampleRate = 16000;
-        const short Channels = 1;
-        const short BitsPerSample = 16;
-
-        var stream = new MemoryStream(44 + pcm.Length);
-        var writer = new BinaryWriter(stream);
-
-        writer.Write("RIFF"u8);
-        writer.Write(36 + pcm.Length);
-        writer.Write("WAVE"u8);
-        writer.Write("fmt "u8);
-        writer.Write(16);                                              // PCM header length
-        writer.Write((short)1);                                        // uncompressed
-        writer.Write(Channels);
-        writer.Write(SampleRate);
-        writer.Write(SampleRate * Channels * BitsPerSample / 8);       // byte rate
-        writer.Write((short)(Channels * BitsPerSample / 8));           // block align
-        writer.Write(BitsPerSample);
-        writer.Write("data"u8);
-        writer.Write(pcm.Length);
-        writer.Write(pcm);
-
-        stream.Position = 0;
-        return stream;
+        ReadOnlySpan<short> from = MemoryMarshal.Cast<byte, short>(pcm);
+        var to = new float[from.Length];
+        for (int i = 0; i < to.Length; i++) to[i] = from[i] / 32768f;
+        return to;
     }
 
     public void Dispose()
@@ -533,9 +443,7 @@ internal sealed class SpeechRecogniser : IDisposable
         if (_disposed) return;
         _disposed = true;
 
-        _processor?.Dispose();
-        _scanner?.Dispose();
-        _factory?.Dispose();
+        _whisper?.Dispose();
         if (_ownsGate) _gate.Dispose();
     }
 }

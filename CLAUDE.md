@@ -24,7 +24,8 @@ dotnet publish src/Daemon/tks-voice.csproj -c Release -r linux-x64 -o artifacts/
 - `src/Voice`: `TheKrystalShip.Voice`, the wire protocol, the client, `SpokenSentences`,
   `SpokenVocabulary` and `SpeechStatus`. AOT-safe: hand-rolled framing, no serializer, no reflection. The
   socket path is the caller's to supply.
-- `src/Voice.Engine`: the socket server, `SpeechRecogniser` (whisper) and `LaneTally`. It carries no
+- `src/Voice.Engine`: the socket server, `SpeechRecogniser` and `LaneTally`. `WhisperModel` calls whisper.cpp by the places of its
+  parameters: with a new Whisper.net, hold them against that version's `whisper.h`. Its check at the start knows only the defaults. It carries no
   configuration vocabulary; a host maps its own settings onto `SpeechEngineOptions`.
 - `src/Voice.Engine.Mesm`: the synthesiser a host speaks with by default, mesm-tts Heart on the processor.
 - `src/Voice.Engine.Kokoro`: Kokoro, on the card, chosen with `Speech:Synthesiser`; and the tokens, trimming and

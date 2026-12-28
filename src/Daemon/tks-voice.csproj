@@ -12,7 +12,7 @@
 
     <!-- The daemon's own version clock, on the daemon-v tag prefix. The libraries beside it are NuGet
          packages on the v line and each carry a version of their own. -->
-    <Version>3.0.1</Version>
+    <Version>3.1.0</Version>
     <!-- What Windows calls the program, in Task Manager among others. -->
     <AssemblyTitle>TKS Assistant – voice</AssemblyTitle>
 
@@ -45,9 +45,9 @@
     <!-- The natives are the host's choice, because which card a machine has is not the engine's
          business. Both runtimes ship: whisper.net picks the first that initialises, so one binary is
          correct on a host with a card and on one without. -->
-    <PackageReference Include="Whisper.net" Version="1.9.1" />
-    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
-    <PackageReference Include="Whisper.net.Runtime.Cuda" Version="1.9.1" />
+    <PackageReference Include="Whisper.net" Version="1.9.6" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
+    <PackageReference Include="Whisper.net.Runtime.Cuda" Version="1.9.6" />
 
     <!-- The ONNX reference is direct rather than transitive from KokoroSharp, because the direct
          reference is what decides which onnxruntime assembly wins — the GPU one. -->
@@ -102,9 +102,9 @@
        package a node downloads and a release that keeps every superseded version.
 
        Two directories survive: runtimes/<rid> and runtimes/cuda/<rid>. Whisper probes both and
-       prefers the CUDA one, so dropping the rest changes nothing it can reach. ggml-metal.metal
-       goes with them — it is Metal shader source, compiled by Apple's driver and by nothing on a
-       Linux host. -->
+       prefers the CUDA one, so dropping the rest changes nothing it can reach. The sources of Metal's
+       shaders (ggml-metal*, ggml-common.h, kernels/) go with them: Apple's driver compiles them, and
+       nothing on another system does. -->
   <Target Name="DropForeignWhisperNatives" AfterTargets="ComputeFilesToPublish"
           Condition="'$(RuntimeIdentifier)' != ''">
     <ItemGroup>
@@ -115,7 +115,7 @@
                    and !$([System.String]::Copy('%(RelativePath)').Replace('\','/').StartsWith('runtimes/cuda/$(RuntimeIdentifier)/'))" />
       <ResolvedFileToPublish
         Remove="@(ResolvedFileToPublish)"
-        Condition="'%(Filename)%(Extension)' == 'ggml-metal.metal'" />
+        Condition="$([System.String]::Copy('%(Filename)').StartsWith('ggml-metal')) or '%(Filename)%(Extension)' == 'ggml-common.h' or $([System.String]::Copy('%(RelativePath)').Replace('\','/').StartsWith('kernels/'))" />
     </ItemGroup>
   </Target>
 
