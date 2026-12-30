@@ -8,6 +8,12 @@ A bracketed heading is the library release line, tagged `v<version>`. The daemon
 models package (`models-v`) are released on their own tags, and a heading prefixed with the package
 name belongs to that clock.
 
+## Daemon 3.3.0, [4.4.0] - 2026-12-30
+
+### Added
+
+- `Speech:RuntimesFolder`: a folder searched for whisper's libraries before the program's own, so that the one for a card, 170 MB of it, can be kept apart from the program.
+
 ## Daemon 3.2.0, [4.3.0] - 2026-12-28
 
 ### Added

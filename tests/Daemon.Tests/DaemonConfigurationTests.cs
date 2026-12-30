@@ -45,6 +45,7 @@ public class DaemonConfigurationTests
         {
             ModelPath = "/m/recognise.bin",
             UseGpu = false,
+            RuntimesFolder = "/m/card",
             TurnModelPath = "/m/turn.onnx",
             TurnThreads = 3,
             SpeechModelPath = "/m/speak.onnx",
@@ -62,6 +63,7 @@ public class DaemonConfigurationTests
 
         engine.ModelPath.Should().Be("/m/recognise.bin");
         engine.UseGpu.Should().BeFalse();
+        engine.RuntimesFolder.Should().Be("/m/card");
         engine.TurnModelPath.Should().Be("/m/turn.onnx");
         engine.TurnThreads.Should().Be(3);
         engine.SpeechModelPath.Should().Be("/m/speak.onnx");

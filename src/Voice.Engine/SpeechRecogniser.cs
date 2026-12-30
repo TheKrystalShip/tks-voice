@@ -62,7 +62,8 @@ internal sealed class SpeechRecogniser : IDisposable
         CardRoom? room = null,
         RecognitionGate? gate = null,
         bool keepState = false,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        string runtimesFolder = "")
     {
         _gate = gate ?? new RecognitionGate();
         _ownsGate = gate is null;
@@ -112,6 +113,11 @@ internal sealed class SpeechRecogniser : IDisposable
         if (!string.IsNullOrWhiteSpace(nativeLibraryPath))
         {
             RuntimeOptions.LibraryPath = nativeLibraryPath;
+        }
+        else if (!string.IsNullOrWhiteSpace(runtimesFolder))
+        {
+            // The loader looks for `runtimes` beside the library it is told of, whether or not that one is there.
+            RuntimeOptions.LibraryPath = Path.Combine(runtimesFolder, "whisper");
         }
 
         // A host that named its runtimes gets exactly those, in its order. One that named none keeps

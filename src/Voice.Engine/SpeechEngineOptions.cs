@@ -105,6 +105,16 @@ public sealed class SpeechEngineOptions
     public string NativeLibraryPath { get; set; } = string.Empty;
 
     /// <summary>
+    /// A folder searched for whisper's prebuilt runtimes before the application's own, or empty for the application's alone.
+    /// </summary>
+    /// <remarks>
+    /// It holds a <c>runtimes</c> folder as the packages lay it out, <c>runtimes/cuda/win-x64</c> for one. A host that gets the
+    /// large library for its card apart from the program keeps it there. What is missing in it is taken from beside the program.
+    /// <see cref="NativeLibraryPath"/> wins over it.
+    /// </remarks>
+    public string RuntimesFolder { get; set; } = string.Empty;
+
+    /// <summary>
     /// Smart Turn's model, the fp32 build, or empty for a daemon that gives no end-of-turn verdict.
     /// </summary>
     /// <remarks>

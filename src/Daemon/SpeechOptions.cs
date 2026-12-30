@@ -31,6 +31,12 @@ internal sealed class SpeechOptions
     /// </summary>
     public bool UseGpu { get; set; } = true;
 
+    /// <summary>
+    /// A folder with a <c>runtimes</c> folder in it, as Whisper.net's packages have one, that is searched for whisper's libraries before
+    /// this program's own. For a host that has the library for its card apart from the program. Empty for none.
+    /// </summary>
+    public string RuntimesFolder { get; set; } = "";
+
     /// <summary>Whether whisper computes attention in one fused pass, which takes a third less video memory.</summary>
     public bool FlashAttention { get; set; } = true;
 
@@ -162,6 +168,7 @@ internal sealed class SpeechOptions
     {
         ModelPath = ModelPath,
         UseGpu = UseGpu,
+        RuntimesFolder = RuntimesFolder,
         FlashAttention = FlashAttention,
         KeepMemory = KeepMemory,
         TurnModelPath = TurnModelPath,

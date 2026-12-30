@@ -7,6 +7,10 @@
     "ModelPath": "/var/lib/tks-voice/models/ggml-small.en.bin",
     "UseGpu": true,
 
+    // A folder with whisper's libraries in it, laid out as runtimes/cuda/<system>, that is searched before
+    // this program's own. For a host that gets the library for its card apart from the program.
+    "RuntimesFolder": "",
+
     // Whisper computes attention in one fused pass: a third less video memory per recognition, the same
     // words.
     "FlashAttention": true,

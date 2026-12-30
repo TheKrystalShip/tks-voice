@@ -131,6 +131,8 @@ tenant's budget in tks-gpu's settings). Three things bound it, the second only w
   regardless of `-r`; the `DropForeignWhisperNatives` target keeps `runtimes/<rid>` and
   `runtimes/cuda/<rid>`. The csproj also carries KokoroSharp's `voices/` into the publish tree and drops the
   Windows ONNX natives, which the Linux resolver would otherwise find first and fail on.
+- **The libraries for a card may stand apart from the program.** `Speech:RuntimesFolder` names a folder with
+  `runtimes/cuda/<rid>` in it, which is searched first; what is not there is taken from beside the program.
 - **The packaged binary is not stripped** (`options=('!strip')`): a single-file publish appends its managed
   assemblies to the apphost ELF, and `strip` drops them.
 - **Two packages, two PKGBUILD directories.** `packaging/daemon/` is `tks-voice`; `packaging/models/` is
