@@ -8,6 +8,42 @@ A bracketed heading is the library release line, tagged `v<version>`. The daemon
 models package (`models-v`) are released on their own tags, and a heading prefixed with the package
 name belongs to that clock.
 
+## Daemon 4.0.0, Models 2.1.0, [5.0.0] - 2027-01-01
+
+The recogniser is chosen by `Speech:Recogniser`, and the default is Peel Listen 1 on the processor, which holds nothing on
+the card. Whisper is the other choice. Measured on hotrod against the owner's takes (`tools/recognition-trial/RESULTS.md`):
+3.3% wrong words against primed whisper's 2.2%, a read in a 43 ms median at the socket against whisper's 60, and 841 MiB
+of the card given back.
+
+### Added
+
+- `TheKrystalShip.Voice.Engine.Sherpa` 1.0.0: Peel Listen 1 through sherpa-onnx's C library, with the names a surface
+  sends as hotwords, long recordings cut at their quietest points, and casing, punctuation and digits written as Peel's own
+  wrapper writes them (thousands without a separator).
+- `TheKrystalShip.Voice.Engine.Whisper` 1.0.0: whisper, out of the engine and into a package of its own.
+- `IRecogniser` and `IRecogniserFactory` in the engine, beside the synthesiser's pair; a recogniser says whether it uses
+  the card.
+- `SpokenVocabulary.Terms` (`TheKrystalShip.Voice` 2.4.0): the names any vocabulary string holds, for a recogniser that
+  takes a list.
+- Each status lane's `engine` key: `hear.engine=peel`, `hear.engine=whisper`.
+- `Speech:Recogniser`, `Speech:Peel` and `Speech:Whisper` in the daemon. A host that still sets one of whisper's keys where
+  they were, or names a recogniser there is none of, is refused at startup with the key to set.
+- Peel Listen 1's six files in `deploy/fetch-models.sh` and the `tks-voice-models` package, with its licence; sherpa-onnx's
+  licence in the daemon's package, which depends on `tks-voice-models>=2.1.0`.
+- `tools/recognition-trial/daemon_bench.mjs`: the trial over the daemon's own socket.
+
+### Changed
+
+- **Breaking, `TheKrystalShip.Voice.Engine` 5.0.0:** `SpeechServer` takes the host's `IRecogniserFactory`, and
+  `SpeechEngineOptions` holds no recogniser's settings. Kokoro 3.2.0 and mesm-tts 1.1.0 are rebuilt against it.
+- **Breaking, daemon 4.0.0:** whisper's settings are `Speech:Whisper:*` (`ModelPath`, `UseGpu`, `RuntimesFolder`,
+  `FlashAttention`, `KeepMemory`, and the window sizes, accelerators and native library the engine had and no host could
+  set).
+- Hearing and the voice load apart: a request loads only what it uses. Work for a recogniser on the processor takes no
+  place on the card and waits for no ticket, and it has a gate of its own, so a read never waits behind a piece of speech.
+- `OnnxNatives` is the engine's, and the end-of-turn model and every synthesiser register it before touching ONNX Runtime,
+  whichever loads first.
+
 ## Daemon 3.3.0, [4.4.0] - 2026-12-30
 
 ### Added

@@ -1,3 +1,4 @@
+using TheKrystalShip.Voice.Engine.Whisper;
 using FluentAssertions;
 
 using TheKrystalShip.Voice.Engine;

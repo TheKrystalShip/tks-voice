@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace TheKrystalShip.Voice.Engine;
+namespace TheKrystalShip.Voice.Engine.Whisper;
 
 /// <summary>
 /// Whether the card has the free video memory a recognition pass is about to take.

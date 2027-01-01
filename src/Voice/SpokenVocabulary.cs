@@ -47,6 +47,12 @@ public static class SpokenVocabulary
     /// </remarks>
     public const int DefaultBudget = 600;
 
+    /// <summary>What <see cref="Compose"/> writes before the instances.</summary>
+    private const string ServersAre = "The servers are";
+
+    /// <summary>What <see cref="Compose"/> writes before the blueprints.</summary>
+    private const string GamesAre = "The games are";
+
     /// <summary>
     /// The shortest run of words that can be dismissed as the recogniser echoing its own context.
     /// </summary>
@@ -80,10 +86,67 @@ public static class SpokenVocabulary
             builder.Append(trigger).Append(". ");
         }
 
-        Append(builder, "The servers are", Clean(instances, seen), budget);
-        Append(builder, "The games are", Clean(blueprints, seen), budget);
+        Append(builder, ServersAre, Clean(instances, seen), budget);
+        Append(builder, GamesAre, Clean(blueprints, seen), budget);
 
         return builder.ToString().TrimEnd();
+    }
+
+    /// <summary>
+    /// The terms a vocabulary holds, in order and each once: what <see cref="Compose"/> wrote, read back.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// For a recogniser that takes a list of words to listen for rather than text to continue. The wire carries one string,
+    /// and it arrives in more than one shape: <see cref="Compose"/>'s sentences with their lead-ins, terms composed as
+    /// triggers alone (<c>term. term.</c>), a list separated by commas, or a single name. Each is read the same way: the
+    /// text is cut into sentences at a full stop followed by a space or the end, a sentence loses the lead-in
+    /// <see cref="Compose"/> gives it, and what is left is cut at commas.
+    /// </para>
+    /// <para>
+    /// A full stop inside a name, as in <c>v1.2</c>, stays in it, because it is not followed by a space.
+    /// </para>
+    /// </remarks>
+    public static IReadOnlyList<string> Terms(string? vocabulary)
+    {
+        if (string.IsNullOrWhiteSpace(vocabulary)) return [];
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var terms = new List<string>();
+        foreach (string sentence in Sentences(vocabulary))
+        {
+            string body = sentence;
+            foreach (string lead in (string[])[ServersAre, GamesAre])
+            {
+                if (body.StartsWith(lead + ' ', StringComparison.Ordinal))
+                {
+                    body = body[(lead.Length + 1)..];
+                    break;
+                }
+            }
+
+            foreach (string piece in body.Split(','))
+            {
+                string term = piece.Trim();
+                if (term.Length > 0 && seen.Add(term)) terms.Add(term);
+            }
+        }
+
+        return terms;
+    }
+
+    /// <summary>The sentences of a vocabulary: cut at each full stop that a space or the end follows.</summary>
+    private static IEnumerable<string> Sentences(string text)
+    {
+        int start = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] != '.' || (i + 1 < text.Length && !char.IsWhiteSpace(text[i + 1]))) continue;
+            yield return text[start..i].Trim();
+            start = i + 1;
+        }
+
+        if (start < text.Length) yield return text[start..].Trim();
     }
 
     /// <summary>

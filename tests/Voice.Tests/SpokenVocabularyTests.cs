@@ -137,6 +137,67 @@ public class SpokenVocabularyTests
         SpokenVocabulary.IsEchoOf("", "anything at all here").Should().BeFalse();
     }
 
+    [Fact]
+    public void TheTermsOfAComposedVocabularyAreWhatWentIntoIt()
+    {
+        string context = SpokenVocabulary.Compose(Triggers, Instances, Blueprints);
+
+        // minecraft is both an instance and a blueprint; Compose writes it once.
+        SpokenVocabulary.Terms(context).Should().Equal(
+            "hey assistant", "minecraft", "necesse", "Ketchup", "projectzomboid", "romestead", "stationeers",
+            "factorio", "dontstarvetogether", "abioticfactor", "7dtd");
+    }
+
+    [Fact]
+    public void EachListReadsBackAlone()
+    {
+        SpokenVocabulary.Terms(SpokenVocabulary.Compose(Triggers, [], [])).Should().Equal("hey assistant");
+        SpokenVocabulary.Terms(SpokenVocabulary.Compose([], Instances, [])).Should().Equal(Instances);
+        SpokenVocabulary.Terms(SpokenVocabulary.Compose([], [], Blueprints)).Should().Equal(Blueprints);
+    }
+
+    [Fact]
+    public void ATruncatedVocabularyReadsBackAsFarAsItGoes()
+    {
+        string context = SpokenVocabulary.Compose(Triggers, Instances, Blueprints, budget: 60);
+
+        IReadOnlyList<string> terms = SpokenVocabulary.Terms(context);
+
+        terms.Should().NotBeEmpty();
+        terms.Should().StartWith("hey assistant");
+        terms.Should().OnlyContain(t => context.Contains(t));
+    }
+
+    [Fact]
+    public void TermsComposedAsTriggersReadBackAsTerms()
+    {
+        // How the harness composes a conversation's live terms.
+        string context = SpokenVocabulary.Compose(["Factorio", "Valheim", "Project Zomboid"], [], []);
+
+        SpokenVocabulary.Terms(context).Should().Equal("Factorio", "Valheim", "Project Zomboid");
+    }
+
+    [Theory]
+    [InlineData("Ketchup, Factorio, Left 4 Dead 2", new[] { "Ketchup", "Factorio", "Left 4 Dead 2" })]
+    [InlineData("MovieBot.", new[] { "MovieBot" })]
+    [InlineData("Ketchup", new[] { "Ketchup" })]
+    [InlineData("Satisfactory v1.2. Ketchup.", new[] { "Satisfactory v1.2", "Ketchup" })]
+    [InlineData("Ketchup, , ketchup,Factorio", new[] { "Ketchup", "Factorio" })]
+    public void AListWrittenByHandReadsAsItsTerms(string vocabulary, string[] expected)
+    {
+        SpokenVocabulary.Terms(vocabulary).Should().Equal(expected);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(" . , . ")]
+    public void NoVocabularyHasNoTerms(string? vocabulary)
+    {
+        SpokenVocabulary.Terms(vocabulary).Should().BeEmpty();
+    }
+
     private static int Occurrences(string haystack, string needle)
     {
         var count = 0;

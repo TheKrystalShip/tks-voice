@@ -4,6 +4,8 @@
   <Project Path="src/Voice.Engine/TheKrystalShip.Voice.Engine.csproj" />
   <Project Path="src/Voice.Engine.Kokoro/TheKrystalShip.Voice.Engine.Kokoro.csproj" />
   <Project Path="src/Voice.Engine.Mesm/TheKrystalShip.Voice.Engine.Mesm.csproj" />
+  <Project Path="src/Voice.Engine.Sherpa/TheKrystalShip.Voice.Engine.Sherpa.csproj" />
+  <Project Path="src/Voice.Engine.Whisper/TheKrystalShip.Voice.Engine.Whisper.csproj" />
   <Project Path="tests/Daemon.Tests/Daemon.Tests.csproj" />
   <Project Path="tests/Voice.Tests/Voice.Tests.csproj" />
 </Solution>

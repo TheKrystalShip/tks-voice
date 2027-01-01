@@ -11,7 +11,7 @@
     <!-- A package of its own, registered by a host that wants this voice. It builds on Kokoro's because the
          model is Kokoro's student: the same tokens in, the same pauses around what comes out. -->
     <PackageId>TheKrystalShip.Voice.Engine.Mesm</PackageId>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Authors>Heisenberg</Authors>
     <Description>mesm-tts Heart speech synthesis for TheKrystalShip.Voice.Engine: one voice, on one processor thread, with no use of the card.</Description>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>

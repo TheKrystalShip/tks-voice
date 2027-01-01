@@ -36,6 +36,7 @@ public class SpeechStatusTests
             {
                 Available = true,
                 Detail = "ggml-small.en.bin on the GPU",
+                Engine = "whisper",
                 Model = "ggml-small.en.bin",
                 ModelBytes = 487_601_984,
                 Runtime = "gpu",
@@ -148,4 +149,31 @@ public class SpeechStatusTests
     [Fact]
     public void ADaemonThatPredatesTheVerdictLaneReadsAsGivingNone() =>
         SpeechStatus.Parse("hear.available=true\n").Turn.Available.Should().BeFalse();
+
+    [Fact]
+    public void ALaneFromADaemonThatNamesNoEngineReadsAsNone()
+    {
+        SpeechStatus read = SpeechStatus.Parse("hear.available=true\nhear.model=ggml-small.en.bin\nhear.runtime=gpu\n");
+
+        read.Hearing.Engine.Should().BeEmpty();
+        read.Hearing.Model.Should().Be("ggml-small.en.bin");
+    }
+
+    [Fact]
+    public void EachLaneNamesItsOwnEngine()
+    {
+        var status = new SpeechStatus
+        {
+            Hearing = new SpeechLane { Engine = "peel", Model = "peel-listen-1/71mb" },
+            Scanning = new SpeechLane { Engine = "peel" },
+            Speaking = new SpeechLane { Engine = "mesm" },
+        };
+
+        SpeechStatus read = SpeechStatus.Parse(status.ToText());
+
+        read.Hearing.Engine.Should().Be("peel");
+        read.Scanning.Engine.Should().Be("peel");
+        read.Speaking.Engine.Should().Be("mesm");
+        read.Turn.Engine.Should().BeEmpty();
+    }
 }

@@ -4,7 +4,7 @@ using System.Text;
 
 using Whisper.net;
 
-namespace TheKrystalShip.Voice.Engine;
+namespace TheKrystalShip.Voice.Engine.Whisper;
 
 /// <summary>What one pass is run with. What is not named here is as whisper.cpp has it.</summary>
 /// <param name="Prompt">Names to expect; empty for none.</param>

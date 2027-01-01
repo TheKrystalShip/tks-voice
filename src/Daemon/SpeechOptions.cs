@@ -1,4 +1,8 @@
+using Microsoft.Extensions.Configuration;
+
 using TheKrystalShip.Voice.Engine;
+using TheKrystalShip.Voice.Engine.Sherpa;
+using TheKrystalShip.Voice.Engine.Whisper;
 using TheKrystalShip.Voice.Engine.Kokoro;
 using TheKrystalShip.Voice.Engine.Mesm;
 
@@ -17,34 +21,26 @@ internal sealed class SpeechOptions
     public const string Section = "Speech";
 
     /// <summary>
-    /// The whisper model used to recognise speech.
+    /// What hears: <c>peel</c> (<see cref="TransducerRecogniserFactory.Name"/>), Peel Listen 1 on the processor, which holds
+    /// nothing on the card, or <c>whisper</c> (<see cref="WhisperRecogniserFactory.Name"/>), on the card or the processor.
+    /// Each has its own section, <see cref="Peel"/> and <see cref="Whisper"/>, and only the chosen one's is read.
     /// </summary>
-    /// <remarks>
-    /// Outside the install prefix, because the deploy syncs that prefix with <c>rsync --delete</c> and
-    /// a 488MB download is not something to re-fetch on every deploy.
-    /// </remarks>
-    public string ModelPath { get; set; } = "/var/lib/tks-voice/models/ggml-small.en.bin";
+    public string Recogniser { get; set; } = TransducerRecogniserFactory.Name;
+
+    /// <summary>Whisper's settings, read when <see cref="Recogniser"/> is <c>whisper</c>.</summary>
+    public WhisperSettings Whisper { get; set; } = new();
+
+    /// <summary>Peel Listen 1's settings, read when <see cref="Recogniser"/> is <c>peel</c>.</summary>
+    public PeelSettings Peel { get; set; } = new();
 
     /// <summary>
-    /// Whether to recognise speech on the graphics card. Around forty times faster than the
-    /// processor; a host without a usable card falls back on its own.
+    /// The keys whisper's settings had before they had a section of their own. A host that sets one has an override that
+    /// would be dropped in silence, so the daemon refuses to start and names the key it moved to.
     /// </summary>
-    public bool UseGpu { get; set; } = true;
+    internal static readonly string[] Moved = ["ModelPath", "UseGpu", "RuntimesFolder", "FlashAttention", "KeepMemory"];
 
-    /// <summary>
-    /// A folder with a <c>runtimes</c> folder in it, as Whisper.net's packages have one, that is searched for whisper's libraries before
-    /// this program's own. For a host that has the library for its card apart from the program. Empty for none.
-    /// </summary>
-    public string RuntimesFolder { get; set; } = "";
-
-    /// <summary>Whether whisper computes attention in one fused pass, which takes a third less video memory.</summary>
-    public bool FlashAttention { get; set; } = true;
-
-    /// <summary>
-    /// Whether whisper keeps its working memory between recordings, about 250 MiB of the card. Without it each recording makes the
-    /// memory and gives it back, which takes about 10 ms. A voice that speaks on the card needs the memory itself, so there it is always given back.
-    /// </summary>
-    public bool KeepMemory { get; set; } = true;
+    /// <summary>Each of <see cref="Moved"/> that <paramref name="speech"/> still sets.</summary>
+    internal static IEnumerable<string> MovedKeys(IConfiguration speech) => Moved.Where(key => speech[key] is not null);
 
     /// <summary>
     /// Smart Turn's fp32 model, which answers a recognition request that asks whether the turn is
@@ -53,7 +49,7 @@ internal sealed class SpeechOptions
     public string TurnModelPath { get; set; } = "/var/lib/tks-voice/models/smart-turn-v3.2-gpu.onnx";
 
     /// <summary>
-    /// How many threads the verdict runs on, on the processor beside whisper.
+    /// How many threads the verdict runs on, on the processor beside the recogniser.
     /// </summary>
     public int TurnThreads { get; set; } = 2;
 
@@ -153,7 +149,16 @@ internal sealed class SpeechOptions
     public int GpuBudgetMiB { get; set; } = 928;
 
     /// <summary>Whether anything this host runs is on the card.</summary>
-    internal bool UsesCard => UseGpu || (Synthesiser == Kokoro && SpeakUseGpu);
+    internal bool UsesCard =>
+        (Recogniser == WhisperRecogniserFactory.Name && Whisper.UseGpu) || (Synthesiser == Kokoro && SpeakUseGpu);
+
+    /// <summary>What hears for this host. Null for a name that is neither.</summary>
+    internal IRecogniserFactory? ForHearing() => Recogniser switch
+    {
+        WhisperRecogniserFactory.Name => new WhisperRecogniserFactory(Whisper.ForRecogniser()),
+        TransducerRecogniserFactory.Name => new TransducerRecogniserFactory(Peel.ForRecogniser()),
+        _ => null,
+    };
 
     /// <summary>What speaks for this host. Null for a name that is neither.</summary>
     internal ISynthesiserFactory? ForSpeaking() => Synthesiser switch
@@ -166,11 +171,6 @@ internal sealed class SpeechOptions
     /// <summary>This host's settings as the engine reads them.</summary>
     public SpeechEngineOptions ForEngine() => new()
     {
-        ModelPath = ModelPath,
-        UseGpu = UseGpu,
-        RuntimesFolder = RuntimesFolder,
-        FlashAttention = FlashAttention,
-        KeepMemory = KeepMemory,
         TurnModelPath = TurnModelPath,
         TurnThreads = TurnThreads,
         SpeechModelPath = SpeechModelPath,

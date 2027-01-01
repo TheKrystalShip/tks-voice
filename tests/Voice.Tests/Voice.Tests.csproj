@@ -32,6 +32,8 @@
     <ProjectReference Include="../../src/Voice/TheKrystalShip.Voice.csproj" />
     <ProjectReference Include="../../src/Voice.Engine/TheKrystalShip.Voice.Engine.csproj" />
     <ProjectReference Include="../../src/Voice.Engine.Kokoro/TheKrystalShip.Voice.Engine.Kokoro.csproj" />
+    <ProjectReference Include="../../src/Voice.Engine.Whisper/TheKrystalShip.Voice.Engine.Whisper.csproj" />
+    <ProjectReference Include="../../src/Voice.Engine.Sherpa/TheKrystalShip.Voice.Engine.Sherpa.csproj" />
   </ItemGroup>
 
 </Project>

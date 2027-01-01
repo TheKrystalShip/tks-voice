@@ -4,20 +4,21 @@
 #
 #   ./deploy/fetch-models.sh          # fetch what is missing, verify what is there
 #
-# One to hear with (whisper), one to speak with (mesm-tts Heart) and one to tell whether a turn is
-# finished (Smart Turn, fp32), 522MB together. They live in the unit's
-# StateDirectory rather than the install prefix, because deploy.sh syncs that prefix with
+# Two to hear with (whisper, and Peel Listen 1, the one Speech:Recogniser=peel chooses), one to speak with
+# (mesm-tts Heart) and one to tell whether a turn is finished (Smart Turn, fp32), 593MB together. They live
+# in the unit's StateDirectory rather than the install prefix, because deploy.sh syncs that prefix with
 # `rsync --delete` and these must survive a deploy.
 #
 # This script is the single declaration of what those files are — their URLs and their digests. It
 # is called by deploy/setup.sh on a development host, and installed as
-# /usr/bin/tks-voice-fetch-models on a packaged one; packaging/models/PKGBUILD greps the nine
-# assignments below and hands them to makepkg as its source array. Every path to a model therefore
-# reads the same URLs against the same digests, and there is no second copy to drift.
+# /usr/bin/tks-voice-fetch-models on a packaged one; packaging/models/PKGBUILD greps the RECOGNITION_,
+# SYNTHESIS_, TURN_ and PEEL_ assignments below and hands them to makepkg as its source array. Every
+# path to a model therefore reads the same URLs against the same digests, and there is no second copy
+# to drift.
 #
-# Those nine lines are parsed as text. Keep them one plain `NAME=value` per line at the start of a
-# line — a continuation, an export or an `if` around one leaves the PKGBUILD's source array empty,
-# which fails its build rather than packaging something else.
+# Those lines are parsed as text. Keep them one plain `NAME=value` per line at the start of a line — a
+# continuation, an export or an `if` around one leaves the PKGBUILD's source array empty, which fails
+# its build rather than packaging something else.
 #
 # Knobs:
 #   TKS_SPEECH_MODELS=0    do nothing and say so — this host will neither hear nor speak
@@ -39,7 +40,14 @@ SYNTHESIS_MODEL_NAME="mesm-heart-v2g.onnx"
 SYNTHESIS_MODEL_URL="https://huggingface.co/mesmertech/mesm-tts/resolve/40a3b2aa25ac9f1eea64b7ecb1da39891590820e/onnx/heart/v2g.onnx"
 SYNTHESIS_MODEL_SHA256="3194a5d447e4f34333f1764d3da4ffab546acee728d57539c887c5b6b4e8eb1a"
 
-# Kokoro is not packaged and is fetched only when asked for, so its lines are not among the nine.
+# Peel Listen 1, Apache-2.0, at a fixed revision: the 71mb build's four files under its size's folder and the two it
+# shares at the top, into PEEL_MODEL_DIR. The two lists are in the same order, one digest to a file.
+PEEL_MODEL_DIR="peel-listen-1"
+PEEL_MODEL_URL="https://huggingface.co/BananaPeelLabs/peel-listen-1/resolve/e0b0d515b74bdc63f7ca8dd63a95493038d35392"
+PEEL_MODEL_FILES="71mb/encoder.int8.onnx 71mb/decoder.int8.onnx 71mb/joiner.int8.onnx 71mb/tokens.txt bpe.vocab low-memory.cfg"
+PEEL_MODEL_SHA256S="1d4aebf88769c32a29b0c57a27b66cb6e857b2816a42543f44715a92bb903299 f563130651337cc46c051b1610feca10c546efe0831d4a9e4add25b896543baa 7aa80a0f34fc9892ced0786ca352e479462386dba265788535a198fa718b2cb7 a238b7a0fa67aa6be998ca13dd129d69c50639970583e32232dd149e5448210a 61b1d1041920f2c48a351a62775aa03170a90dc1ba1ccbc5da600a8ea94863b1 bb0501c263af84372a9f859cea1e24ce53ed53961c05002de341c54c8b2520bd"
+
+# Kokoro is not packaged and is fetched only when asked for, so its lines are not among the parsed ones.
 KOKORO_NAME="kokoro.onnx"
 KOKORO_URL="https://github.com/Lyrcaxis/KokoroSharpBinaries/releases/download/v2.0.0/${KOKORO_NAME}"
 KOKORO_SHA256="0cfd5e79aab70a3d8c1a57dc639835110ddb32c9f5ff4fdd1f4db202ea43bb05"
@@ -79,6 +87,7 @@ fetch_model() {
     fi
 
     log "fetching the ${what} model (~${size}, once) → ${model}"
+    install -d -m 0755 "$(dirname "$model")"
 
     # Downloaded beside the target and moved into place only once verified, so an interrupted fetch
     # leaves no half-file to load.
@@ -116,6 +125,12 @@ fi
 fetch_model "hearing"  "$RECOGNITION_MODEL_NAME" "$RECOGNITION_MODEL_URL" "$RECOGNITION_MODEL_SHA256" "488MB"
 fetch_model "speaking" "$SYNTHESIS_MODEL_NAME"   "$SYNTHESIS_MODEL_URL"   "$SYNTHESIS_MODEL_SHA256"   "2.3MB"
 fetch_model "end-of-turn" "$TURN_MODEL_NAME"     "$TURN_MODEL_URL"        "$TURN_MODEL_SHA256"        "32MB"
+read -r -a _peel_files <<< "$PEEL_MODEL_FILES"
+read -r -a _peel_digests <<< "$PEEL_MODEL_SHA256S"
+for _i in "${!_peel_files[@]}"; do
+    fetch_model "Peel Listen 1" "${PEEL_MODEL_DIR}/${_peel_files[$_i]}" "${PEEL_MODEL_URL}/${_peel_files[$_i]}" \
+        "${_peel_digests[$_i]}" "71MB in all"
+done
 [[ "${TKS_SPEECH_KOKORO:-0}" == "1" ]] && fetch_model "Kokoro" "$KOKORO_NAME" "$KOKORO_URL" "$KOKORO_SHA256" "325MB"
 
 # Root fetching on behalf of the service account leaves files it owns; the daemon reads them as
@@ -124,4 +139,5 @@ if [[ "$(id -u)" -eq 0 ]]; then
     chown "${MODEL_OWNER}:${MODEL_OWNER}" "${MODEL_DIR}/${RECOGNITION_MODEL_NAME}" \
         "${MODEL_DIR}/${SYNTHESIS_MODEL_NAME}" "${MODEL_DIR}/${TURN_MODEL_NAME}" \
         "${MODEL_DIR}/${KOKORO_NAME}" 2> /dev/null || true
+    chown -R "${MODEL_OWNER}:${MODEL_OWNER}" "${MODEL_DIR}/${PEEL_MODEL_DIR}" 2> /dev/null || true
 fi

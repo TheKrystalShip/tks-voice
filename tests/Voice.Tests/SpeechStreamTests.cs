@@ -51,7 +51,8 @@ public sealed class SpeechStreamTests : IAsyncLifetime
         var stopping = new CancellationTokenSource();
         var options = new SpeechEngineOptions { SocketPath = path, IdleMinutes = 0 };
         Task serving = new SpeechServer(
-            listener, options, NullSpeechHealth.Instance, NullLogger.Instance, _script, _card).RunAsync(stopping.Token);
+            listener, options, NullSpeechHealth.Instance, NullLogger.Instance, new ScriptedRecognition(), _script, _card)
+            .RunAsync(stopping.Token);
 
         return new Running(path, listener, serving, stopping);
     }

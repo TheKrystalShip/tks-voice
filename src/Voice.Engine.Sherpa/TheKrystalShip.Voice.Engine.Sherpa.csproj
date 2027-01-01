@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>TheKrystalShip.Voice.Engine.Sherpa</RootNamespace>
+    <AssemblyName>TheKrystalShip.Voice.Engine.Sherpa</AssemblyName>
+
+    <!-- A transducer recogniser for TheKrystalShip.Voice.Engine through sherpa-onnx's C library, on the processor, with
+         Peel Listen 1's parameters and text. sherpa-onnx's libraries are the host's to ship, beside the program in a
+         folder of their own with the ONNX Runtime they were built against. -->
+    <PackageId>TheKrystalShip.Voice.Engine.Sherpa</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>Heisenberg</Authors>
+    <Description>Peel Listen 1 speech recognition for TheKrystalShip.Voice.Engine, through sherpa-onnx, on the processor.</Description>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/TheKrystalShip/tks-voice</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/TheKrystalShip/tks-voice</RepositoryUrl>
+    <RepositoryType>GitHub</RepositoryType>
+    <NeutralLanguage>en</NeutralLanguage>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Voice.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Voice/TheKrystalShip.Voice.csproj" />
+    <ProjectReference Include="../Voice.Engine/TheKrystalShip.Voice.Engine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="NOTICE" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+</Project>

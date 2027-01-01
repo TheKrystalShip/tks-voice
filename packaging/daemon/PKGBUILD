@@ -2,7 +2,7 @@
 #
 # Build from this directory:  cd packaging/daemon && makepkg
 #
-# The voice service — one socket-activated daemon holding whisper and a voice, serving recognition and
+# The voice service — one socket-activated daemon holding a recogniser and a voice, serving recognition and
 # synthesis to every surface on the host. Socket-activated and idle-exiting: enable the .socket, not
 # the .service. An inactive .service is its resting state, and ending the process is the only thing
 # that gives back the host and video memory the models cost.
@@ -19,19 +19,19 @@
 # Framework-dependent, so it declares the .NET runtime — Microsoft.NETCore.App, not ASP.NET: this
 # daemon serves a unix socket with hand-rolled framing and hosts no web stack.
 #
-# The models (846MB) are their own package, tks-voice-models, depended on here — so installing
+# The models (593MB) are their own package, tks-voice-models, depended on here — so installing
 # this brings everything it needs to hear and speak and nothing has to reach out afterwards. They are
 # packaged separately because the weights and the daemon move on different clocks: files that never
 # change have no business being a gigabyte of release asset behind every version bump. Their PKGBUILD
 # is packaging/models/, with its own version.
 
 pkgname=tks-voice
-pkgver=3.3.0
+pkgver=4.0.0
 pkgrel=1
 pkgdesc="TheKrystalShip voice service — recognition and synthesis for the assistant harness and every other surface"
 arch=('x86_64')
 url="https://github.com/TheKrystalShip/tks-voice"
-license=('GPL-3.0-or-later')
+license=('GPL-3.0-or-later' 'Apache-2.0')
 # No separate debug package: these are shipped to a private fleet, not a distro archive.
 #
 # !strip is load-bearing, not a preference. This is a .NET single-file publish: the managed
@@ -52,7 +52,7 @@ options=('!debug' '!strip')
 #
 # kgsm-base carries the kgsm account this unit runs as and whose group owns the socket, plus the
 # preset policy deciding whether this runs here.
-depends=('kgsm-base' 'tks-voice-models' 'systemd' 'glibc' 'libgomp' 'dotnet-runtime' 'curl' 'coreutils')
+depends=('kgsm-base' 'tks-voice-models>=2.1.0' 'systemd' 'glibc' 'libgomp' 'dotnet-runtime' 'curl' 'coreutils')
 # The card is worth roughly forty times on recognition and eight on synthesis, and neither refuses
 # without one — so it stays optional. The three are distinct: nvidia-utils carries libcuda.so.1 (the
 # driver), cuda the runtime libraries both backends link, and cuDNN matters for synthesis
@@ -64,6 +64,11 @@ optdepends=(
 )
 backup=('etc/tks-voice/tks-voice.env')
 install="${pkgname}.install"
+
+# sherpa-onnx ships in the package (its C library and the ONNX Runtime it was built against, in sherpa/) and is
+# Apache-2.0, so its licence travels with it, taken from its repository at the release the daemon is built with.
+source=("sherpa-onnx-LICENSE::https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v2.0.4/LICENSE")
+sha256sums=('d3d4204c5945ff7ac784118bab19298a96a193393b5cb4519580a347bfe34ac8')
 
 _stage() { printf '%s' "${KGSM_STAGE:-${startdir}/../../artifacts/publish}"; }
 
@@ -80,6 +85,10 @@ build() {
     # tree without them produces a daemon that loads the model and then has no voice to speak in.
     # The csproj has a target that carries them over; assert the result rather than trusting it, since
     # the failure is a silent one that only shows up when somebody asks the host to talk.
+    [[ -e "${stage}/sherpa/libsherpa-onnx-c-api.so" ]] || {
+        printf '\n  no sherpa/ in %s — the daemon could not hear with Speech:Recogniser=peel\n' "$stage" >&2
+        return 1
+    }
     [[ -d "${stage}/voices" ]] || {
         printf '\n  no voices/ in %s — the daemon would have no voices for a host that speaks with kokoro\n' "$stage" >&2
         return 1
@@ -123,4 +132,5 @@ package() {
         "${pkgdir}/usr/bin/tks-voice-fetch-models"
 
     install -Dm644 "${repo}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+    install -Dm644 "${srcdir}/sherpa-onnx-LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/sherpa-onnx-LICENSE"
 }

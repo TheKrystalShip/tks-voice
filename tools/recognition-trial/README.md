@@ -15,6 +15,10 @@ not meant for the assistant; the scorer leaves them out, and they are read by ey
 Each one prints `name<TAB>seconds<TAB>best of three, ms<TAB>text` for every WAV, after one warm-up pass.
 
 - `whisper_route.sh <wav>...`: the live `/speech/transcribe` route, primed as it is in use (prints `name<TAB>text`).
+- `daemon_bench.mjs read|judge <socket> <terms> <wav>...`, `scan <socket> <wav>...`, `status <socket>`: the daemon's
+  own recogniser over its socket, timed there, the terms composed as the harness composes live terms. Each clip is read
+  in three rounds and the fastest kept. A candidate in the daemon is measured on a daemon started by hand on a socket of
+  its own (`Speech__Recogniser=…`, `Speech__SocketPath=…`, `Speech__IdleMinutes=0`), so the live one is not touched.
 - `tinyasr/`: TinyASR's file mode (`bench <models> <threads> <beam> <phrases|-> <wav>...`) and its live mode
   (`live <models> <threads> <phrases|-> <wav>...`, which times `finish` and prints the end-of-turn probabilities). It
   builds against a checkout of `https://github.com/dkaraush/tinyasr` in `tinyasr/vendor/tinyasr`, with

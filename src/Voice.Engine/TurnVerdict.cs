@@ -26,6 +26,8 @@ namespace TheKrystalShip.Voice.Engine;
 /// </remarks>
 internal sealed class TurnVerdict : IDisposable
 {
+    static TurnVerdict() => OnnxNatives.Resolve();
+
     private const string Input = "input_features";
 
     private readonly ILogger _logger;

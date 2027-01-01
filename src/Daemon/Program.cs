@@ -8,8 +8,10 @@ using Microsoft.Win32.SafeHandles;
 using TheKrystalShip.Voice;
 using TheKrystalShip.Voice.Daemon;
 using TheKrystalShip.Voice.Engine;
+using TheKrystalShip.Voice.Engine.Sherpa;
+using TheKrystalShip.Voice.Engine.Whisper;
 
-// tks-voice — the host's speech engine: one process holding whisper and a synthesiser, serving every
+// tks-voice — the host's speech engine: one process holding a recogniser and a synthesiser, serving every
 // surface that listens or speaks over a unix socket.
 //
 // It exists as its own process for one measured reason: the models cost about 1.6GB of host memory
@@ -73,6 +75,26 @@ using PosixSignalRegistration term = PosixSignalRegistration.Create(PosixSignal.
 using Socket? listener = Listen(options, logger);
 if (listener is null) return 1;
 
+// Whisper's settings have a section of their own. One still set where they were would be dropped in silence, which
+// is harder to notice than a daemon that does not start.
+string[] moved = [.. SpeechOptions.MovedKeys(configuration.GetSection(SpeechOptions.Section))];
+if (moved.Length > 0)
+{
+    logger.LogError(
+        "Speech: {Keys} moved under Speech:Whisper — set Speech:Whisper:{First} (Speech__Whisper__{Variable}) in its place",
+        string.Join(", ", moved.Select(key => $"Speech:{key}")), moved[0], moved[0]);
+    return 1;
+}
+
+// What hears, as its settings name it. A name that is neither stops the daemon here, for the same reason.
+if (options.ForHearing() is not { } hearing)
+{
+    logger.LogError(
+        "Speech: Speech:Recogniser is '{Recogniser}'. It is {Whisper} or {Peel}",
+        options.Recogniser, WhisperRecogniserFactory.Name, TransducerRecogniserFactory.Name);
+    return 1;
+}
+
 // This host answers out loud: it is the voice every surface speaks with, so it registers a
 // synthesiser, the one its settings name. A name that is neither stops the daemon here, because a host that
 // speaks in something other than what it was told is harder to notice than one that does not start.
@@ -89,7 +111,7 @@ if (options.ForSpeaking() is not { } synthesis)
 await using GpuSpeechCard? card = GpuSpeechCard.For(options, loggers);
 
 await new SpeechServer(
-        listener, options.ForEngine(), new TksVoiceHealth(logger), logger, synthesis, card)
+        listener, options.ForEngine(), new TksVoiceHealth(logger), logger, hearing, synthesis, card)
     .RunAsync(stopping.Token);
 return 0;
 

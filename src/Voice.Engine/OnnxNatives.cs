@@ -1,9 +1,14 @@
 using System.Runtime.InteropServices;
 
-namespace TheKrystalShip.Voice.Engine.Kokoro;
+namespace TheKrystalShip.Voice.Engine;
 
 /// <summary>Where the ONNX Runtime's native library is on this host.</summary>
-internal static class OnnxNatives
+/// <remarks>
+/// <b>Everything in the process that touches ONNX Runtime comes through here first</b>: the end-of-turn model and every
+/// synthesiser. A resolver can be registered once for an assembly, and ONNX Runtime registers one of its own the first time
+/// it is used, so the one that counts is whichever is registered before anything uses it.
+/// </remarks>
+public static class OnnxNatives
 {
     /// <summary>
     /// Teaches the ONNX Runtime's P/Invokes where their library actually is on this host.
@@ -36,8 +41,7 @@ internal static class OnnxNatives
     }
 
     /// <summary>
-    /// Has the resolver in place. A resolver is registered once for an assembly and a second one throws, so
-    /// every synthesiser in the process comes through here.
+    /// Has the resolver in place, before anything in the process uses ONNX Runtime.
     /// </summary>
     public static void Resolve()
     {

@@ -1,0 +1,9 @@
+TheKrystalShip.Voice.Engine.Sherpa
+
+The text this recogniser writes (the marks turned into casing and punctuation, the hotword cleaning, the cutting of long
+recordings at their quietest point, and spoken numbers written as digits) is ported from peel_listen.py, part of
+Peel Listen 1 by BananaPeelLabs, https://huggingface.co/BananaPeelLabs/peel-listen-1, licensed under the Apache License,
+Version 2.0. The port writes numbers of ten thousand and more without a thousands separator.
+
+This package calls sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx), Apache License, Version 2.0, through its C
+interface. It ships none of sherpa-onnx's files; the host does.

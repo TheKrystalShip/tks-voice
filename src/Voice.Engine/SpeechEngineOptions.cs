@@ -1,8 +1,8 @@
 namespace TheKrystalShip.Voice.Engine;
 
 /// <summary>
-/// What a host tells the engine about the models it holds, the card it runs them on, and how long
-/// it should keep them.
+/// What a host tells the engine about its voice, the end-of-turn model, the socket, and how long it
+/// should keep the models.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -22,98 +22,6 @@ namespace TheKrystalShip.Voice.Engine;
 /// </remarks>
 public sealed class SpeechEngineOptions
 {
-    /// <summary>The whisper model used to recognise speech.</summary>
-    public string ModelPath { get; set; } = string.Empty;
-
-    /// <summary>Whether to recognise on the graphics card, falling back to the processor.</summary>
-    public bool UseGpu { get; set; } = true;
-
-    /// <summary>
-    /// Which whisper runtimes to try, in order — <c>vulkan</c>, <c>cuda</c>, <c>cpu</c>,
-    /// <c>coreml</c>, <c>openvino</c>.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <b>A host knows what card it has; the engine does not.</b> The loader takes the first runtime
-    /// that initialises, so the order is a preference and the last entry is the fallback. Naming a
-    /// runtime whose files were never shipped is not an error, it is simply skipped — which is why a
-    /// list that matches nothing ends as a host that cannot hear, and says so.
-    /// </para>
-    /// <para>
-    /// Empty keeps the common case: the card through CUDA, then the processor, or the processor
-    /// alone when <see cref="UseGpu"/> is off.
-    /// </para>
-    /// </remarks>
-    public IReadOnlyList<string> Accelerators { get; set; } = [];
-
-    /// <summary>
-    /// How much of whisper's thirty-second window to actually encode, in encoder frames, or zero to
-    /// encode all of it.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <b>whisper pads every clip to thirty seconds</b>, so by default a one-second utterance costs
-    /// the same encode as a thirty-second one — and on a modest card that is most of the time a
-    /// spoken command takes. Measured on a Quadro P2000: a three-second clip takes 870 ms with the
-    /// full window and 183 ms with the window set to four seconds.
-    /// </para>
-    /// <para>
-    /// Roughly fifty frames to the second, so 200 is four seconds and 300 is six. Anything longer
-    /// than the window is <b>truncated, not rejected</b>, so it is sized to the longest thing a host
-    /// expects to hear rather than to the shortest. A smaller window also makes the occasional
-    /// repeated phrase more likely, which is the trade being made.
-    /// </para>
-    /// </remarks>
-    public int AudioContextFrames { get; set; }
-
-    /// <summary>
-    /// The encoded window scans are read in, in encoder frames, or zero for a daemon that answers no
-    /// scans.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// A scan is a surface looking through the last few seconds of somebody talking for words
-    /// addressed to it, on a second processor sharing the loaded model. It costs nothing until a
-    /// surface scans.
-    /// </para>
-    /// <para>
-    /// <b>Sized to be longer than the windows surfaces send, not equal to them.</b> Surfaces scan three
-    /// seconds at a time; 200 frames is four seconds. Measured on a Quadro P2000, three-second windows
-    /// read in a quarter of a second at 200 and ran away into repeated phrases taking up to 15 s at 150,
-    /// where the audio fills the window.
-    /// </para>
-    /// </remarks>
-    public int ScanAudioContextFrames { get; set; } = 200;
-
-    /// <summary>
-    /// The whisper library to load, when this host supplies its own instead of using a prebuilt one.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <b>Which native a machine can run is a fact about that machine.</b> The prebuilt runtimes
-    /// cover the common cases and this is empty for a host that fits one of them. A host that does
-    /// not names its own build here, and the two reasons it might are worth stating because both
-    /// fail quietly rather than loudly: a CUDA native compiled for newer cards carries no PTX, so an
-    /// older card silently falls back to the processor at a fortieth of the speed; and a CPU backend
-    /// compiled for AVX2 does not refuse to load on a processor without it, it dies on the first
-    /// request that reaches one of those instructions.
-    /// </para>
-    /// <para>
-    /// Empty leaves the loader to probe the runtimes the application shipped with.
-    /// </para>
-    /// </remarks>
-    public string NativeLibraryPath { get; set; } = string.Empty;
-
-    /// <summary>
-    /// A folder searched for whisper's prebuilt runtimes before the application's own, or empty for the application's alone.
-    /// </summary>
-    /// <remarks>
-    /// It holds a <c>runtimes</c> folder as the packages lay it out, <c>runtimes/cuda/win-x64</c> for one. A host that gets the
-    /// large library for its card apart from the program keeps it there. What is missing in it is taken from beside the program.
-    /// <see cref="NativeLibraryPath"/> wins over it.
-    /// </remarks>
-    public string RuntimesFolder { get; set; } = string.Empty;
-
     /// <summary>
     /// Smart Turn's model, the fp32 build, or empty for a daemon that gives no end-of-turn verdict.
     /// </summary>
@@ -124,22 +32,10 @@ public sealed class SpeechEngineOptions
     public string TurnModelPath { get; set; } = string.Empty;
 
     /// <summary>
-    /// The intra-op threads the end-of-turn model runs on. It runs on the processor beside whisper, so
-    /// this is how much of the processor a verdict may take.
+    /// The intra-op threads the end-of-turn model runs on. It runs on the processor beside the recogniser,
+    /// so this is how much of the processor a verdict may take.
     /// </summary>
     public int TurnThreads { get; set; } = 2;
-
-    /// <summary>
-    /// Whether whisper computes attention in one fused pass. It leaves out the attention scores' intermediate
-    /// buffers, which are about a third of the video memory a recognition pass takes, and transcribes the
-    /// same words.
-    /// </summary>
-    public bool FlashAttention { get; set; } = true;
-
-    /// <summary>
-    /// Whether the recogniser keeps its working memory on the card between passes. It never does where the voice speaks on the card too.
-    /// </summary>
-    public bool KeepMemory { get; set; } = true;
 
     /// <summary>
     /// The Kokoro model used to synthesise speech. Ignored when the host registers no synthesiser.

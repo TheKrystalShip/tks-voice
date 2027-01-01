@@ -186,6 +186,10 @@ jobs:
           # step; the csproj carries them over. A publish tree without them yields a daemon that
           # loads kokoro and then has no voice to speak in — silent until somebody asks it to talk.
           test -d artifacts/publish/voices
+          # sherpa-onnx's library and the ONNX Runtime it was built against sit in sherpa/, apart from the
+          # daemon's own; without them the default recogniser cannot load.
+          test -e artifacts/publish/sherpa/libsherpa-onnx-c-api.so
+          test -e artifacts/publish/sherpa/libonnxruntime.so
 
       # makepkg refuses to run as root, and root-owned sources are unreadable to the build user.
       - name: Create the build user

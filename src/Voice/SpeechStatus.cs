@@ -36,8 +36,9 @@ public sealed record SpeechStatus
     public DateTimeOffset StartedAt { get; init; }
 
     /// <summary>
-    /// Whether every model is in memory. False is this daemon at rest, not a fault. A voice that runs on the
-    /// processor loads on its own, so <see cref="Speaking"/> may be available while this is false.
+    /// Whether hearing is in memory: the recogniser and the end-of-turn model. False is this daemon at rest, not a
+    /// fault. The voice loads on its own, when something is first said, so <see cref="Speaking"/> may be available while
+    /// this is false.
     /// </summary>
     public bool Loaded { get; init; }
 
@@ -290,10 +291,16 @@ public sealed record SpeechLane
     /// <summary>What it is doing, or why it cannot. Empty while the models have not been loaded.</summary>
     public string Detail { get; init; } = string.Empty;
 
-    /// <summary>The model file's name.</summary>
+    /// <summary>
+    /// What kind of model this lane runs: <c>whisper</c> or <c>peel</c> for hearing and scanning, <c>kokoro</c> or
+    /// <c>mesm</c> for speaking. Empty from a daemon that does not say.
+    /// </summary>
+    public string Engine { get; init; } = string.Empty;
+
+    /// <summary>The model's name: its file, or its folder and size for a model made of several files.</summary>
     public string Model { get; init; } = string.Empty;
 
-    /// <summary>The model file's size on disk. Zero when it is not there to measure.</summary>
+    /// <summary>The model's size on disk, every file of it. Zero when it is not there to measure.</summary>
     public long ModelBytes { get; init; }
 
     /// <summary><c>gpu</c>, <c>cpu</c>, or <c>unknown</c> before anything is loaded.</summary>
@@ -375,6 +382,7 @@ public sealed record SpeechLane
     {
         SpeechStatus.Write(text, prefix + ".available", Available);
         SpeechStatus.Write(text, prefix + ".detail", Detail);
+        SpeechStatus.Write(text, prefix + ".engine", Engine);
         SpeechStatus.Write(text, prefix + ".model", Model);
         SpeechStatus.Write(text, prefix + ".modelBytes", ModelBytes);
         SpeechStatus.Write(text, prefix + ".runtime", Runtime);
@@ -406,6 +414,7 @@ public sealed record SpeechLane
         {
             "available" => _lane with { Available = value == "true" },
             "detail" => _lane with { Detail = value },
+            "engine" => _lane with { Engine = value },
             "model" => _lane with { Model = value },
             "modelBytes" => _lane with { ModelBytes = SpeechStatus.Total(value) ?? 0 },
             "runtime" => _lane with { Runtime = value },

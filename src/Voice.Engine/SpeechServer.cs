@@ -30,11 +30,16 @@ namespace TheKrystalShip.Voice.Engine;
 /// </para>
 /// <para>
 /// <b>The card may be shared.</b> When an <see cref="ISpeechCard"/> arbitrates it, each recognition,
-/// synthesis and wake waits for its place before it loads or uses the models, and a scan, which never
-/// waits, is turned away while the models are not on the card. When the card is asked back the daemon
-/// finishes what is running, answers what had not started as busy, frees the models and exits. A synthesiser
-/// that runs on the processor (<see cref="ISynthesiserFactory.UsesCard"/>) is outside all of it but the last:
-/// it loads on its own, waits for no place, and a sentence it is on is finished before the daemon exits.
+/// synthesis and wake that uses the card waits for its place before it loads or uses its model, and a scan,
+/// which never waits, is turned away while a recogniser on the card is not loaded. When the card is asked
+/// back the daemon finishes what is running, answers what had not started as busy, frees the models and
+/// exits. A recogniser or a synthesiser that runs on the processor (<see cref="IRecogniserFactory.UsesCard"/>,
+/// <see cref="ISynthesiserFactory.UsesCard"/>) is outside all of it but the last: it loads on its own, waits
+/// for no place, and what it is doing is finished before the daemon exits.
+/// </para>
+/// <para>
+/// <b>Hearing and the voice load apart.</b> A request loads what it uses and nothing else, so a recogniser on
+/// the processor never brings a synthesiser onto the card without a place.
 /// </para>
 /// </remarks>
 public sealed class SpeechServer(
@@ -42,6 +47,7 @@ public sealed class SpeechServer(
     SpeechEngineOptions options,
     ISpeechHealth lifecycle,
     ILogger logger,
+    IRecogniserFactory hearing,
     ISynthesiserFactory? synthesis = null,
     ISpeechCard? card = null)
 {
@@ -51,7 +57,14 @@ public sealed class SpeechServer(
     /// <summary>Whether speaking takes the card. A voice on the processor is loaded and used without it.</summary>
     private readonly bool _speaksOnCard = synthesis?.UsesCard(options) == true;
 
-    private readonly RecognitionGate _cardTurn = new();
+    /// <summary>Whether hearing takes the card. A recogniser on the processor is loaded and used without it.</summary>
+    private readonly bool _hearsOnCard = hearing.UsesCard;
+
+    /// <summary>The one pass at a time of the recogniser, reads before scans.</summary>
+    private readonly RecognitionGate _hearingGate = new();
+
+    /// <summary>The synthesiser's turns when it does not share the card with the recogniser.</summary>
+    private readonly RecognitionGate _ownVoiceGate = new();
     private readonly CardGate _card = new(card ?? SoleOccupant.Instance);
     private CancellationTokenSource? _exit;
     private int _loadRequested;
@@ -117,13 +130,19 @@ public sealed class SpeechServer(
     private readonly DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
 
     private long _nextSurface;
-    private SpeechRecogniser? _ears;
+    private RecognitionLane? _ears;
     private TurnVerdict? _turn;
     private ISynthesiser? _mouth;
     private string _voice = options.Voice;
     private DateTimeOffset _lastAsked = DateTimeOffset.UtcNow;
     private DateTimeOffset? _loadedAt;
     private int _loadMilliseconds;
+
+    /// <summary>
+    /// The turns the synthesiser takes for each pass. Two users of the card share one, because the card runs one pass at a
+    /// time; a synthesiser beside a recogniser on the processor has its own, so a read never waits behind a piece of speech.
+    /// </summary>
+    private RecognitionGate VoiceGate => _hearsOnCard && _speaksOnCard ? _hearingGate : _ownVoiceGate;
 
     /// <summary>Accepts surfaces until the host stops this, or until nobody has asked for long enough.</summary>
     public async Task RunAsync(CancellationToken ct)
@@ -172,7 +191,8 @@ public sealed class SpeechServer(
         _ears?.Dispose();
         _turn?.Dispose();
         _mouth?.Dispose();
-        _cardTurn.Dispose();
+        _hearingGate.Dispose();
+        _ownVoiceGate.Dispose();
     }
 
     /// <summary>Reads one surface's requests until it goes away.</summary>
@@ -330,7 +350,8 @@ public sealed class SpeechServer(
                 case SpeechProtocol.Kind.Wake:
                 {
                     uint id = SpeechProtocol.IdOf(payload);
-                    bool woke = await _card.RunAsync("wake", LoadedAsync, ct);
+                    bool heard = await HearingAsync("wake", _ => Task.CompletedTask, ct);
+                    bool woke = await SpeakingAsync("wake", _ => Task.CompletedTask, ct) && heard;
 
                     await SendAsync(stream, writing, SpeechProtocol.Kind.Ready,
                         woke
@@ -358,10 +379,8 @@ public sealed class SpeechServer(
 
                     (SpeechProtocol.Outcome outcome, string text) = (SpeechProtocol.Outcome.Busy, string.Empty);
 
-                    await _card.RunAsync("transcribe", async token =>
+                    await HearingAsync("transcribe", async token =>
                     {
-                        await LoadedAsync(token);
-
                         (outcome, text) = _ears is null
                             ? (SpeechProtocol.Outcome.Unavailable, string.Empty)
                             : await _ears.ReadAsync(audio, vocabulary, ifIdle, token);
@@ -380,17 +399,16 @@ public sealed class SpeechServer(
                     (SpeechProtocol.Outcome outcome, string text) = (SpeechProtocol.Outcome.Busy, string.Empty);
                     double? endOfTurn = null;
 
-                    await _card.RunAsync("transcribe", async token =>
+                    await HearingAsync("transcribe", async token =>
                     {
-                        await LoadedAsync(token);
                         if (_ears is null)
                         {
                             outcome = SpeechProtocol.Outcome.Unavailable;
                             return;
                         }
 
-                        // The verdict is worked out on the processor while whisper reads the same audio,
-                        // so asking for it adds none of its own time to the answer.
+                        // The verdict is worked out on the processor while the recogniser reads the same
+                        // audio, so asking for it adds little or none of its own time to the answer.
                         TurnVerdict? turn = _turn;
                         Task<double?> verdict = turn is { IsAvailable: true }
                             ? Task.Run(() => turn.Judge(audio), token)
@@ -413,9 +431,10 @@ public sealed class SpeechServer(
 
                     (SpeechProtocol.Outcome outcome, SpeechScan scan) = (SpeechProtocol.Outcome.Busy, SpeechScan.Empty);
 
-                    // A scan never waits. On a shared card, with the models not on it, it is turned away
-                    // and the models are asked for in the background, so the scans that follow find them.
-                    if (_ears is null && _card.Arbitrated)
+                    // A scan never waits. On a shared card, with the recogniser on it and not loaded, it is
+                    // turned away and the recogniser is asked for in the background, so the scans that follow
+                    // find it. A recogniser on the processor is loaded for it at once.
+                    if (_hearsOnCard && _ears is null && _card.Arbitrated)
                     {
                         RequestLoad();
                     }
@@ -423,7 +442,7 @@ public sealed class SpeechServer(
                     {
                         try
                         {
-                            await LoadedAsync(ct);
+                            await HearingLoadedAsync(ct);
 
                             (outcome, scan) = _ears is null
                                 ? (SpeechProtocol.Outcome.Unavailable, SpeechScan.Empty)
@@ -617,11 +636,11 @@ public sealed class SpeechServer(
     /// </summary>
     private async Task<bool> SpeakingAsync(string kind, Func<CancellationToken, Task> work, CancellationToken ct)
     {
-        if (_speaksOnCard || synthesis is null)
+        if (_speaksOnCard)
         {
             return await _card.RunAsync(kind, async token =>
             {
-                await LoadedAsync(token);
+                await VoiceLoadedAsync(token);
                 await work(token);
             }, ct);
         }
@@ -641,6 +660,36 @@ public sealed class SpeechServer(
         }
     }
 
+    /// <summary>
+    /// Runs <paramref name="work"/> with hearing loaded, in its place on the card when the recogniser runs there.
+    /// False when it was turned away because the card was asked back.
+    /// </summary>
+    private async Task<bool> HearingAsync(string kind, Func<CancellationToken, Task> work, CancellationToken ct)
+    {
+        if (_hearsOnCard)
+        {
+            return await _card.RunAsync(kind, async token =>
+            {
+                await HearingLoadedAsync(token);
+                await work(token);
+            }, ct);
+        }
+
+        // Counted as running, so a daemon giving the card back finishes this read first, and without a ticket, because it
+        // needs nothing the broker hands out.
+        if (!_card.TryEnter()) return false;
+        try
+        {
+            await HearingLoadedAsync(ct);
+            await work(ct);
+            return true;
+        }
+        finally
+        {
+            _card.Exit();
+        }
+    }
+
     /// <summary>Loads the voice, once. A host that registered no synthesiser has none to load.</summary>
     private async Task VoiceLoadedAsync(CancellationToken ct)
     {
@@ -651,7 +700,7 @@ public sealed class SpeechServer(
         {
             if (_mouth is not null) return;
 
-            ISynthesiser mouth = synthesis.Create(options, _voice, logger, _cardTurn);
+            ISynthesiser mouth = synthesis.Create(options, _voice, logger, VoiceGate);
             _mouth = mouth;
 
             // A host configured never to speak reports nothing about speaking: reporting it impaired would be
@@ -753,7 +802,7 @@ public sealed class SpeechServer(
     }
 
     /// <summary>
-    /// Asks, once at a time, for the models to be put on the card, for a scan that cannot wait for them.
+    /// Asks, once at a time, for the recogniser to be put on the card, for a scan that cannot wait for it.
     /// </summary>
     private void RequestLoad()
     {
@@ -763,7 +812,7 @@ public sealed class SpeechServer(
         {
             try
             {
-                await _card.RunAsync("load", LoadedAsync, _exit?.Token ?? CancellationToken.None);
+                await _card.RunAsync("load", HearingLoadedAsync, _exit?.Token ?? CancellationToken.None);
             }
             catch (OperationCanceledException)
             {
@@ -807,8 +856,15 @@ public sealed class SpeechServer(
         if (_exit is { } exit) await exit.CancelAsync();
     }
 
-    /// <summary>Loads the models, once, however many surfaces arrive at the same moment.</summary>
+    /// <summary>Loads hearing and the voice, for a host that keeps them warm from the start.</summary>
     private async Task LoadedAsync(CancellationToken ct)
+    {
+        await HearingLoadedAsync(ct);
+        await VoiceLoadedAsync(ct);
+    }
+
+    /// <summary>Loads hearing, once, however many surfaces arrive at the same moment: the recogniser and the end-of-turn model.</summary>
+    private async Task HearingLoadedAsync(CancellationToken ct)
     {
         if (_ears is not null) return;
 
@@ -818,18 +874,7 @@ public sealed class SpeechServer(
             if (_ears is not null) return;
 
             var timer = Stopwatch.StartNew();
-            var ears = new SpeechRecogniser(
-                options.ModelPath, options.UseGpu, logger, options.NativeLibraryPath,
-                options.Accelerators, options.AudioContextFrames, options.ScanAudioContextFrames,
-                // A voice on the card needs the memory a pass works in, so there each pass gives it back.
-                options.FlashAttention, gate: _cardTurn, keepState: options.KeepMemory && !_speaksOnCard, runtimesFolder: options.RuntimesFolder);
-
-            // A host that does not answer out loud registered no synthesiser, so there is nothing
-            // to load and nothing of one linked into the process. The protocol has always had an
-            // answer for a host that cannot speak, so nothing above this notices which kind of host
-            // it is talking to.
-            await VoiceLoadedAsync(ct);
-            ISynthesiser? mouth = _mouth;
+            var ears = new RecognitionLane(hearing.Create(logger, voiceOnCard: _speaksOnCard), _hearingGate, logger);
 
             // The end-of-turn model is optional and rides on the processor: a host without it recognises
             // as it always has and gives no verdict.
@@ -842,11 +887,10 @@ public sealed class SpeechServer(
             _loadedAt = DateTimeOffset.UtcNow;
 
             logger.LogInformation(
-                "Speech: loaded in {Elapsed}ms — {Hearing}, {Speaking}", timer.ElapsedMilliseconds,
-                ears.IsAvailable ? "hearing" : "deaf",
-                mouth is null ? "no synthesiser" : mouth.IsAvailable ? "speaking" : "silent");
+                "Speech: hearing loaded in {Elapsed}ms — {Hearing}", timer.ElapsedMilliseconds,
+                ears.IsAvailable ? ears.Detail : "deaf");
 
-            Report(SpeechComponents.Hearing, SpeechComponents.HearingAccelerator,
+            Report(SpeechComponents.Hearing, _hearsOnCard ? SpeechComponents.HearingAccelerator : null,
                 ears.IsAvailable, ears.Runtime, ears.Detail, "nothing said to this host will be understood");
         }
         finally
@@ -931,8 +975,8 @@ public sealed class SpeechServer(
         InstalledVoices = Voices.Count,
         // A lane that has not been loaded still knows its model path, so the file it is waiting on can
         // be reported as present or missing before anything has needed it.
-        Hearing = _ears?.Reported() ?? Waiting(options.ModelPath),
-        Scanning = _ears?.ReportedScanning() ?? Waiting(options.ModelPath),
+        Hearing = _ears?.Reported() ?? hearing.Waiting().Hearing,
+        Scanning = _ears?.ReportedScanning() ?? hearing.Waiting().Scanning,
         Turn = _turn?.Reported() ?? Waiting(options.TurnModelPath),
         Speaking = (_mouth?.Reported() ?? Waiting(options.SpeechModelPath)) with { Streams = synthesis is not null },
     };

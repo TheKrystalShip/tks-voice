@@ -12,7 +12,7 @@
 
     <!-- The daemon's own version clock, on the daemon-v tag prefix. The libraries beside it are NuGet
          packages on the v line and each carry a version of their own. -->
-    <Version>3.3.0</Version>
+    <Version>4.0.0</Version>
     <!-- What Windows calls the program, in Task Manager among others. -->
     <AssemblyTitle>TKS Assistant – voice</AssemblyTitle>
 
@@ -39,6 +39,8 @@
     <ProjectReference Include="../Voice.Engine/TheKrystalShip.Voice.Engine.csproj" />
     <ProjectReference Include="../Voice.Engine.Kokoro/TheKrystalShip.Voice.Engine.Kokoro.csproj" />
     <ProjectReference Include="../Voice.Engine.Mesm/TheKrystalShip.Voice.Engine.Mesm.csproj" />
+    <ProjectReference Include="../Voice.Engine.Whisper/TheKrystalShip.Voice.Engine.Whisper.csproj" />
+    <ProjectReference Include="../Voice.Engine.Sherpa/TheKrystalShip.Voice.Engine.Sherpa.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -54,6 +56,11 @@
     <PackageReference Include="KokoroSharp" Version="0.8.4" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Version="1.29.0" />
 
+    <!-- sherpa-onnx's C library for Peel Listen 1, with the ONNX Runtime it was built against. Its natives are taken
+         by hand below, not through the packages' own asset mapping, so they land in sherpa/ and never beside the
+         daemon's own ONNX Runtime. -->
+    <PackageReference Include="org.k2fsa.sherpa.onnx.runtime.linux-x64" Version="2.0.4" ExcludeAssets="all" GeneratePathProperty="true" />
+    <PackageReference Include="org.k2fsa.sherpa.onnx.runtime.win-x64" Version="2.0.4" ExcludeAssets="all" GeneratePathProperty="true" />
     <!-- The GPU lease broker's client: this daemon shares the card with the other services that use it. -->
     <PackageReference Include="TheKrystalShip.Gpu.Client" Version="1.0.0-dev.1" />
 
@@ -67,6 +74,25 @@
     <Content Include="tks-voice.settings.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+  </ItemGroup>
+
+  <!-- sherpa-onnx's library and its ONNX Runtime in a folder of their own. The library asks for the symbols of the
+       runtime it was built against by version, so it cannot use the daemon's, and the daemon's must not be replaced by
+       its: each finds its own, the daemon's beside the program and sherpa-onnx's beside the library it loads. A build
+       without a RID (the tests) takes the host's. -->
+  <PropertyGroup>
+    <SherpaRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</SherpaRid>
+    <SherpaRid Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</SherpaRid>
+    <SherpaRid Condition="'$(RuntimeIdentifier)' == '' and !$([MSBuild]::IsOSPlatform('Windows'))">linux-x64</SherpaRid>
+    <SherpaNatives Condition="'$(SherpaRid)' == 'linux-x64'">$(Pkgorg_k2fsa_sherpa_onnx_runtime_linux-x64)/runtimes/linux-x64/native</SherpaNatives>
+    <SherpaNatives Condition="'$(SherpaRid)' == 'win-x64'">$(Pkgorg_k2fsa_sherpa_onnx_runtime_win-x64)/runtimes/win-x64/native</SherpaNatives>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(SherpaNatives)' != ''">
+    <None Include="$(SherpaNatives)/*.so;$(SherpaNatives)/*.dll" Link="sherpa/%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </None>
   </ItemGroup>
 
   <!-- KokoroSharp copies its voice files to the build output and stops there — its own targets have

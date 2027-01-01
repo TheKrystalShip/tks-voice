@@ -3,6 +3,40 @@
 Every recogniser run through this trial, newest first. "Wrong words" and "exact" come from `score.py` over the 54
 takes meant for the assistant; times are the median and the slowest of those takes, best of three passes each.
 
+## 2027-01-01: Peel Listen 1 in the daemon (daemon 4.0.0)
+
+The daemon built from this repository, on hotrod, over its socket with `daemon_bench.mjs`: Peel in a daemon started by hand
+on a socket of its own, whisper in the live one. The vocabulary was the game names composed as the harness composes live
+terms (`Factorio. Valheim. …`). Times are at the socket, the fastest of three rounds.
+
+| | Wrong words | Exact | Read, median | p90 | Judged read, median | Scan of 3 s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Peel Listen 1 (71 MB, 2 threads) | 3.3% | 47/54 | 43 ms | 118 ms | 70 ms | 68-77 ms |
+| whisper `small.en`, the same vocabulary | 7.0% | 43/54 | 60 ms | 95 ms | 68 ms | 60-149 ms |
+| whisper `small.en` through the front (the entry below) | 2.2% | 50/54 | | | | |
+
+- **Peel's transcripts are the reference's**, word for word, on all 55 takes: the daemon reads as Peel's wrapper does.
+- **Whisper moves with its prompt; Peel does not.** With the game names as whisper's prompt it wrote "Nevermind" three
+  times, "Makeup backup." and "Who's on the line?"; through the front, primed as the harness primes it, 2.2%.
+- **A judged read waits for Smart Turn** (about 65 ms on two threads) whichever recogniser runs, so the two are even there.
+  Smart Turn's verdicts were identical on every take.
+- **Loading** is 500 ms for Peel and 160 ms for Smart Turn. The first read after a load takes about 100 ms of its own and
+  the ones after it 40-64 ms, so there is no warm-up.
+- **Scans.** On the lab's two three-second trigger windows whisper ran away into the phrase repeated to its token cap,
+  ("Hey Gemma is there any updates for factorial? Hey Gemma…"), as its window remarks describe; Peel wrote each once.
+  Peel places a word's start before its sound, never after: "Hey" at 400 ms against a voice onset at 940 ms, "Gemma" at
+  800 against 1080, and in another take "Hey" at 1440 against 1860. `SpeechScan.StartOf` therefore cuts before a phrase,
+  never into it, and no lead is applied.
+- **The processor.** Judged reads took a 65 ms median with the daemon quiet and 66 ms while mesm-tts spoke without a
+  pause; pinned to four cores, 80 and 74 ms. The two-thread default stays.
+- **The card.** With Peel and mesm-tts the daemon held no ticket and no process on the card: the voice tenant's count of
+  finished tickets stayed at 2058 across reads, judged reads and scans. On the live daemon the card went from 10395 MiB in
+  use to 9554, and the broker's reservations from 11064 MiB to 10136, the model server's alone. With Kokoro on the card
+  beside Peel the daemon's own peak was 866 MiB while it spoke for 20 s, which is that combination's `GpuBudgetMiB`.
+
+Versions: daemon 4.0.0 with Voice 2.4.0, Engine 5.0.0, Engine.Sherpa 1.0.0 (sherpa-onnx 2.0.4 on its own ONNX Runtime
+1.28.2), Engine.Whisper 1.0.0 (Whisper.net 1.9.6); Peel Listen 1 at `e0b0d515b74b`.
+
 ## 2027-01-01: processor-only candidates (Peel Listen 1, Parakeet 110M, Kirinki-110M, Moonshine v2)
 
 The same host, recordings and whisper transcripts as the entry below. Every row runs on the processor alone. The

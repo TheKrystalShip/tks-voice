@@ -12,9 +12,9 @@
          lifetime, somewhere to report degradation, and the paths; everything a host is for — how it
          is configured, what it writes to, what it calls itself — stays in the host. -->
     <PackageId>TheKrystalShip.Voice.Engine</PackageId>
-    <Version>4.4.0</Version>
+    <Version>5.0.0</Version>
     <Authors>Heisenberg</Authors>
-    <Description>The engine behind a speech daemon: the socket server, the whisper recogniser and the optional Kokoro synthesiser, driven by a host that owns its own configuration and lifetime.</Description>
+    <Description>The engine behind a speech daemon: the socket server and the lanes in front of a recogniser and a synthesiser, both registered by a host that owns its own configuration and lifetime.</Description>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/TheKrystalShip/tks-voice</PackageProjectUrl>
     <RepositoryUrl>https://github.com/TheKrystalShip/tks-voice</RepositoryUrl>
@@ -36,7 +36,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
-    <PackageReference Include="Whisper.net" Version="1.9.6" />
     <!-- The managed half only: the natives are the host's choice, as whisper's are. -->
     <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.29.0" />
   </ItemGroup>

@@ -9,6 +9,8 @@ using TheKrystalShip.Voice.Daemon;
 using TheKrystalShip.Voice.Engine;
 using TheKrystalShip.Voice.Engine.Kokoro;
 using TheKrystalShip.Voice.Engine.Mesm;
+using TheKrystalShip.Voice.Engine.Sherpa;
+using TheKrystalShip.Voice.Engine.Whisper;
 
 using Xunit;
 
@@ -43,16 +45,12 @@ public class DaemonConfigurationTests
     {
         var options = new SpeechOptions
         {
-            ModelPath = "/m/recognise.bin",
-            UseGpu = false,
-            RuntimesFolder = "/m/card",
             TurnModelPath = "/m/turn.onnx",
             TurnThreads = 3,
             SpeechModelPath = "/m/speak.onnx",
             SpeakUseGpu = false,
             SpeakGpuMemoryMiB = 700,
             SpeakSegmentTokens = 80,
-            FlashAttention = false,
             Voice = "bf_emma",
             SpeechRate = 120,
             IdleMinutes = 7,
@@ -61,20 +59,59 @@ public class DaemonConfigurationTests
 
         SpeechEngineOptions engine = options.ForEngine();
 
-        engine.ModelPath.Should().Be("/m/recognise.bin");
-        engine.UseGpu.Should().BeFalse();
-        engine.RuntimesFolder.Should().Be("/m/card");
         engine.TurnModelPath.Should().Be("/m/turn.onnx");
         engine.TurnThreads.Should().Be(3);
         engine.SpeechModelPath.Should().Be("/m/speak.onnx");
         engine.SpeakUseGpu.Should().BeFalse();
         engine.SpeakGpuMemoryMiB.Should().Be(700);
         engine.SpeakSegmentTokens.Should().Be(80);
-        engine.FlashAttention.Should().BeFalse();
         engine.Voice.Should().Be("bf_emma");
         engine.SpeechRate.Should().Be(120);
         engine.IdleMinutes.Should().Be(7);
         engine.SocketPath.Should().Be("/run/elsewhere.sock");
+    }
+
+    [Fact]
+    public void EveryWhisperSettingIsHandedToWhisper()
+    {
+        var settings = new WhisperSettings
+        {
+            ModelPath = "/m/recognise.bin",
+            UseGpu = false,
+            RuntimesFolder = "/m/card",
+            FlashAttention = false,
+            KeepMemory = false,
+            AudioContextFrames = 300,
+            ScanAudioContextFrames = 150,
+            Accelerators = ["vulkan", "cpu"],
+            NativeLibraryPath = "/m/libwhisper.so",
+        };
+
+        WhisperOptions whisper = settings.ForRecogniser();
+
+        whisper.ModelPath.Should().Be("/m/recognise.bin");
+        whisper.UseGpu.Should().BeFalse();
+        whisper.RuntimesFolder.Should().Be("/m/card");
+        whisper.FlashAttention.Should().BeFalse();
+        whisper.KeepMemory.Should().BeFalse();
+        whisper.AudioContextFrames.Should().Be(300);
+        whisper.ScanAudioContextFrames.Should().Be(150);
+        whisper.Accelerators.Should().Equal("vulkan", "cpu");
+        whisper.NativeLibraryPath.Should().Be("/m/libwhisper.so");
+    }
+
+    [Fact]
+    public void EveryPeelSettingIsHandedToTheRecogniser()
+    {
+        var settings = new PeelSettings { ModelFolder = "/m/peel", Size = "46mb", Threads = 4, HotwordsScore = 1.5f, Digits = false };
+
+        TransducerOptions peel = settings.ForRecogniser();
+
+        peel.ModelFolder.Should().Be("/m/peel");
+        peel.Size.Should().Be("46mb");
+        peel.Threads.Should().Be(4);
+        peel.HotwordsScore.Should().Be(1.5f);
+        peel.Digits.Should().BeFalse();
     }
 
     [Fact]
@@ -86,11 +123,65 @@ public class DaemonConfigurationTests
     }
 
     [Fact]
-    public void TheCardIsAskedForOnlyBySomethingThatRunsOnIt()
+    public void TheSettingChoosesWhatHears()
     {
-        new SpeechOptions { UseGpu = false }.UsesCard.Should().BeFalse();
-        new SpeechOptions { UseGpu = false, Synthesiser = "kokoro" }.UsesCard.Should().BeTrue();
-        new SpeechOptions().UsesCard.Should().BeTrue();
+        new SpeechOptions().ForHearing().Should().BeOfType<TransducerRecogniserFactory>();
+        new SpeechOptions { Recogniser = "whisper" }.ForHearing().Should().BeOfType<WhisperRecogniserFactory>();
+        new SpeechOptions { Recogniser = "vosk" }.ForHearing().Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("whisper", true, "mesm", true)]
+    [InlineData("whisper", false, "mesm", false)]
+    [InlineData("whisper", false, "kokoro", true)]
+    [InlineData("peel", true, "mesm", false)]
+    [InlineData("peel", true, "kokoro", true)]
+    public void TheCardIsAskedForOnlyBySomethingThatRunsOnIt(string recogniser, bool whisperOnCard, string synthesiser, bool uses)
+    {
+        var options = new SpeechOptions { Recogniser = recogniser, Synthesiser = synthesiser };
+        options.Whisper.UseGpu = whisperOnCard;
+
+        options.UsesCard.Should().Be(uses);
+        options.ForHearing()!.UsesCard.Should().Be(recogniser == "whisper" && whisperOnCard);
+    }
+
+    [Fact]
+    public void TheRecognisersSectionsBindAsAHostWritesThem()
+    {
+        // Environment variables arrive in this form: Speech__Peel__Threads is Speech:Peel:Threads.
+        IConfigurationRoot configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "tks-voice.settings.json"), optional: false)
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Speech:Recogniser"] = "peel",
+                ["Speech:Whisper:ModelPath"] = "/m/other.bin",
+                ["Speech:Peel:Threads"] = "4",
+            })
+            .Build();
+
+        var options = new SpeechOptions();
+        configuration.GetSection(SpeechOptions.Section).Bind(options);
+
+        options.Recogniser.Should().Be("peel");
+        options.Whisper.ModelPath.Should().Be("/m/other.bin");
+        options.Peel.Threads.Should().Be(4);
+        options.Peel.ModelFolder.Should().Be("/var/lib/tks-voice/models/peel-listen-1");
+        SpeechOptions.MovedKeys(configuration.GetSection(SpeechOptions.Section)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AKeyWhisperHadBeforeItsSectionIsFound()
+    {
+        IConfigurationRoot configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Speech:UseGpu"] = "false",
+                ["Speech:ModelPath"] = "/m/old.bin",
+                ["Speech:Voice"] = "af_heart",
+            })
+            .Build();
+
+        SpeechOptions.MovedKeys(configuration.GetSection(SpeechOptions.Section)).Should().Equal("ModelPath", "UseGpu");
     }
 
     [Fact]
@@ -123,7 +214,8 @@ public class DaemonConfigurationTests
         string directory = $"/var/lib/{state.Groups[1].Value.Trim()}/models/";
 
         var options = new SpeechOptions();
-        options.ModelPath.Should().StartWith(directory);
+        options.Whisper.ModelPath.Should().StartWith(directory);
+        options.Peel.ModelFolder.Should().StartWith(directory);
         options.SpeechModelPath.Should().StartWith(directory);
         options.TurnModelPath.Should().StartWith(directory);
     }
@@ -134,14 +226,12 @@ public class DaemonConfigurationTests
         // A variable naming a key the settings file does not declare binds to nothing, and the host
         // keeps running on its defaults with no sign that the override was ignored.
         string template = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "tks-voice.env.example"));
-        string[] known = typeof(SpeechOptions).GetProperties().Select(p => p.Name).ToArray();
-
         var offered = Regex.Matches(template, @"^#?\s*Speech__(\w+)=", RegexOptions.Multiline)
             .Select(m => m.Groups[1].Value)
             .ToArray();
 
         offered.Should().NotBeEmpty();
-        offered.Should().OnlyContain(key => known.Contains(key));
+        offered.Where(key => !Names(typeof(SpeechOptions), key.Split("__"))).Should().BeEmpty();
     }
 
     [Fact]
@@ -159,9 +249,11 @@ public class DaemonConfigurationTests
         using ILoggerFactory loggers = LoggerFactory.Create(_ => { });
 
         GpuSpeechCard.For(new SpeechOptions { GpuSocketPath = "" }, loggers).Should().BeNull();
-        GpuSpeechCard.For(new SpeechOptions { UseGpu = false, SpeakUseGpu = false }, loggers).Should().BeNull();
+        GpuSpeechCard.For(new SpeechOptions { Whisper = { UseGpu = false }, SpeakUseGpu = false }, loggers).Should().BeNull();
 
-        await using GpuSpeechCard? shares = GpuSpeechCard.For(new SpeechOptions(), loggers);
+        GpuSpeechCard.For(new SpeechOptions(), loggers).Should().BeNull();
+
+        await using GpuSpeechCard? shares = GpuSpeechCard.For(new SpeechOptions { Recogniser = "whisper" }, loggers);
         shares.Should().NotBeNull();
         shares!.Arbitrated.Should().BeTrue();
     }
@@ -170,7 +262,7 @@ public class DaemonConfigurationTests
     public async Task WithNoBrokerOnTheHostWorkIsGrantedAtOnce()
     {
         using ILoggerFactory loggers = LoggerFactory.Create(_ => { });
-        var options = new SpeechOptions { GpuSocketPath = Path.Combine(Path.GetTempPath(), "no-broker-" + Guid.NewGuid().ToString("N")[..8] + ".sock") };
+        var options = new SpeechOptions { Recogniser = "whisper", GpuSocketPath = Path.Combine(Path.GetTempPath(), "no-broker-" + Guid.NewGuid().ToString("N")[..8] + ".sock") };
         await using GpuSpeechCard card = GpuSpeechCard.For(options, loggers)!;
 
         await using IAsyncDisposable lease = await card.BeginAsync("read-1", CancellationToken.None);
@@ -191,5 +283,12 @@ public class DaemonConfigurationTests
     public void TheConfiguredVoiceIsOneTheHostPrefers()
     {
         new SpeechOptions().Voice.Should().BeOneOf(SpeechVoices.Preferred);
+    }
+
+    /// <summary>Whether a key, or a section's key, is one <paramref name="type"/> declares.</summary>
+    private static bool Names(Type type, string[] path)
+    {
+        System.Reflection.PropertyInfo? property = type.GetProperty(path[0]);
+        return property is not null && (path.Length == 1 || Names(property.PropertyType, path[1..]));
     }
 }

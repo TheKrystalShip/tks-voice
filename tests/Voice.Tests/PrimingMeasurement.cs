@@ -1,3 +1,4 @@
+using TheKrystalShip.Voice.Engine.Whisper;
 using System.Diagnostics;
 using System.Text;
 

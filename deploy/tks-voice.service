@@ -40,7 +40,7 @@ StateDirectoryMode=0755
 # socket over as fd 3.
 Environment=Speech__SocketPath=/run/tks-voice/voice.sock
 
-# Optional operator overrides (Speech__Voice, Speech__IdleMinutes, Speech__UseGpu, …). The leading
+# Optional operator overrides (Speech__Recogniser, Speech__Voice, Speech__IdleMinutes, …). The leading
 # '-' makes the file optional.
 EnvironmentFile=-/etc/tks-voice/tks-voice.env
 

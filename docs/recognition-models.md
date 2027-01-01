@@ -1,23 +1,24 @@
 # Recognition models
 
-The recogniser is Whisper `small.en` (`ggml-small.en.bin`, about 244M parameters), run through Whisper.net
-on the card. This page records the other recognisers weighed against it and why each does not fit, so the
-same question is not reopened from scratch.
+A host hears with one of two recognisers, chosen by `Speech:Recogniser`: Peel Listen 1 (`peel`, the default), a 65M-parameter
+Zipformer transducer run through sherpa-onnx on the processor, or Whisper `small.en` (`whisper`, `ggml-small.en.bin`, about
+244M parameters), run through Whisper.net on the card. This page records the recognisers weighed and why each fits or does
+not, so the same question is not reopened from scratch.
 
-## What the recogniser has to do here
+## What a recogniser has to do here
 
-- **Take a vocabulary.** `SpeechRecogniser.Prime` hands whisper the host's names (servers, games,
-  instances) as its prompt. Names like `Ketchup` are recognised only because of it.
+- **Take a vocabulary.** Every read carries the host's names (servers, games, instances): whisper takes them as its prompt,
+  Peel as hotwords read back by `SpokenVocabulary.Terms`. Names like `Ketchup` are recognised only because of it.
 - **Answer short utterances quickly.** A turn is one utterance closed by a silence gap, usually under 3 s.
   Whisper answers in about 70 ms on the card, nearly flat with utterance length.
-- **Share the card.** The model server is the card's resident reservation; speech is a queued tenant of
-  `tks-gpu` and fits in what is left (whisper's file is 0.47 GB).
-- **Load in-process from .NET.** The daemon is a single native binary with no network access; whisper.cpp
-  comes in through Whisper.net.
+- **Share the card, or stay off it.** The model server is the card's resident reservation; whisper is a queued tenant of
+  `tks-gpu` and fits in what is left (its file is 0.47 GB). Peel holds nothing on the card.
+- **Load in-process from .NET.** The daemon is a single binary with no network access; whisper.cpp comes in through
+  Whisper.net, sherpa-onnx through its C library, called by the places of its structures.
 
-Whisper's known weakness is inventing words on noise, and a prompt makes it echo the prompt. The tuning
-that contains it (no trigger phrase in a priming, `SpokenVocabulary.IsEchoOf`) holds well enough that
-recognition quality is not the bottleneck of a spoken turn.
+Whisper's known weakness is inventing words on noise, and a prompt makes it echo the prompt. The tuning that contains it
+(no trigger phrase in a priming, `SpokenVocabulary.IsEchoOf`) holds well enough that recognition quality is not the
+bottleneck of a spoken turn.
 
 ## Cohere Transcribe 2.0 (and Nano)
 
@@ -78,7 +79,7 @@ with hotwords; Ultra reaches it through a community int8 export.
 "They were", "Make a backup." as "Like a backup?"). v3 is not: it drops short replies. On the card, through
 Moondream's own runtime, Ultra answers in a 24 ms median against whisper's 69.
 
-**Why whisper stays.**
+**Why it is neither recogniser.**
 
 - **On the processor it is slow.** Through sherpa-onnx on hotrod's Ryzen 7 3800X, Ultra takes a 167 ms median on
   four threads and 297 ms on two. A long sentence takes up to 1.9 s on two threads, and so do 12 s of silence, since
@@ -125,30 +126,29 @@ What it would bring is recognition off the card (about 120 MiB of memory) and an
 If whisper's place on the card becomes the problem, TinyASR is worth measuring again once short words survive its
 VAD.
 
-## Recognisers for the processor alone
+## Peel Listen 1, the default
 
-Moving recognition off the card gives its memory back to the model server. Four small models were measured for
-it; `../tools/recognition-trial/RESULTS.md` holds their numbers and mistakes.
+Moving recognition off the card gives its memory back to the model server. Four small models were measured for it
+(`../tools/recognition-trial/RESULTS.md`), and Peel Listen 1 came nearest to whisper: a Zipformer transducer from
+BananaPeelLabs, Apache-2.0, in int8 files of 71 MB, with the names as hotwords.
 
-**Peel Listen 1 comes nearest to whisper.** It is a 65M-parameter Zipformer transducer from BananaPeelLabs, Apache
-2.0, in int8 files of 71 MB or 46 MB, run through sherpa-onnx with the names as hotwords. On the owner's takes
-it makes 3.3% wrong words against whisper's 2.2%, and gets 47 of 54 exactly right against 50. It answers in a 40 ms
-median on two threads (35 ms on four), against whisper's 69 ms on the card, and peaks at about 250 MiB of memory
-with Python included. It writes every lone "Stop.", every "Cancel." and every short reply. What it gets wrong is a
-word in a long sentence, "Who was online?" once, and "factorial" in one of five takes with the names given.
+In the daemon, on the owner's takes, it makes 3.3% wrong words against primed whisper's 2.2% and gets 47 of 54 exactly
+right against 50, reads in a 43 ms median at the socket against whisper's 60, and holds nothing on the card. It writes
+every lone "Stop.", every "Cancel." and every short reply; what it gets wrong is a word in a long sentence, "Who was
+online?" once, and "factorial" in one take of five with the names given. Its scans of three-second windows are clean
+where whisper's ran away into repeats, and it places a word before its sound, never after. A judged read waits for Smart
+Turn either way.
 
-What adopting it would take:
+How it is run:
 
-- **A second native path beside whisper.cpp:** sherpa-onnx's C library and ONNX Runtime, loaded by the daemon.
-- **Names for each utterance:** sherpa-onnx's C interface takes hotwords per stream
-  (`SherpaOnnxCreateOfflineStreamWithHotwords`). Its C# wrapper does not, so the daemon would bind that call
-  itself.
-- **Lower-case names, and written marks:** the model writes lower case with marks for capitals and punctuation,
-  which have to be turned into text as Peel's own wrapper does.
-- **A VAD in front:** 12 s of silence costs it 259 ms and produces nothing, so what holds no speech should be
-  dropped first.
+- **sherpa-onnx with its own ONNX Runtime.** Its library asks for the symbols of the runtime it was built against by
+  version, so it keeps that runtime beside it in `sherpa/`, apart from the daemon's.
+- **Names for each read,** through `SherpaOnnxCreateOfflineStreamWithHotwords`, lower-cased and with digits spelled as
+  words, as Peel's wrapper takes them.
+- **Its text made as Peel's wrapper makes it:** the model writes lower case with marks for capitals and punctuation, and
+  spoken numbers become digits (`to_digits`, ported with its tests).
 
-**The other three fall short.**
+**The other three measured for the processor fall short.**
 
 - **Parakeet TDT 110M** (NVIDIA, CC-BY-4.0, sherpa-onnx's own int8 export) is as fast, with a 48 ms median, but makes
   6.3 to 7.8% wrong words. It writes "factorial" in four takes of five even with hotwords.

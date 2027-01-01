@@ -2,25 +2,45 @@
   // tks-voice — this host's speech engine. Every value here can be overridden by an environment
   // variable of the form Speech__Key, so this file is the default and never the only word.
   "Speech": {
-    // The models. Outside the install prefix on purpose: the deploy syncs that prefix with
-    // `rsync --delete`, and these are half a gigabyte that should survive it. deploy/setup.sh fetches them.
-    "ModelPath": "/var/lib/tks-voice/models/ggml-small.en.bin",
-    "UseGpu": true,
-
-    // A folder with whisper's libraries in it, laid out as runtimes/cuda/<system>, that is searched before
-    // this program's own. For a host that gets the library for its card apart from the program.
-    "RuntimesFolder": "",
-
-    // Whisper computes attention in one fused pass: a third less video memory per recognition, the same
-    // words.
-    "FlashAttention": true,
-
-    // Whisper keeps its working memory between recordings: about 250 MiB of the card, for some 10 ms less
-    // on each. Off, the memory is taken for each recording and given back, so the peak is the same.
-    "KeepMemory": true,
-
+    // What hears: "peel", Peel Listen 1 on the processor, which holds nothing on the card, or "whisper", on the
+    // card and falling back to the processor. Only the chosen one's section is read.
+    "Recogniser": "peel",
+    // The models live outside the install prefix on purpose: the deploy syncs that prefix with `rsync --delete`,
+    // and they should survive it. deploy/setup.sh fetches them.
+    "Whisper": {
+      "ModelPath": "/var/lib/tks-voice/models/ggml-small.en.bin",
+      "UseGpu": true,
+      // A folder with whisper's libraries in it, laid out as runtimes/cuda/<system>, that is searched before
+      // this program's own. For a host that gets the library for its card apart from the program.
+      "RuntimesFolder": "",
+      // Whisper computes attention in one fused pass: a third less video memory per recognition, the same
+      // words.
+      "FlashAttention": true,
+      // Whisper keeps its working memory between recordings: about 250 MiB of the card, for some 10 ms less
+      // on each. Off, the memory is taken for each recording and given back, so the peak is the same.
+      "KeepMemory": true,
+      // How much of the thirty-second window a read encodes (0 for all of it) and the window scans are read
+      // in (0 answers no scans), in encoder frames, fifty to the second.
+      "AudioContextFrames": 0,
+      "ScanAudioContextFrames": 200,
+      // Whisper's runtimes to try, in order (vulkan, cuda, cpu, coreml, openvino); empty is the card through
+      // CUDA, then the processor. A whisper library this host built itself, or empty for the prebuilt ones.
+      "Accelerators": [],
+      "NativeLibraryPath": ""
+    },
+    "Peel": {
+      // bpe.vocab and low-memory.cfg at its top, a folder for each size: 71mb (8-bit) or 46mb (4-bit).
+      "ModelFolder": "/var/lib/tks-voice/models/peel-listen-1",
+      "Size": "71mb",
+      // The processor threads a pass runs on, beside Smart Turn's TurnThreads.
+      "Threads": 2,
+      // How strongly the names a surface sends are preferred, as Peel's own wrapper sets it.
+      "HotwordsScore": 1.0,
+      // Spoken numbers written as digits, as whisper writes them.
+      "Digits": true
+    },
     // Smart Turn's fp32 model: a recognition request may ask whether the turn is finished, and the
-    // verdict is worked out on the processor beside whisper, on this many threads. A missing file is a
+    // verdict is worked out on the processor beside the recogniser, on this many threads. A missing file is a
     // daemon that gives no verdict. The int8 build is not used: its verdicts differ between runtimes.
     "TurnModelPath": "/var/lib/tks-voice/models/smart-turn-v3.2-gpu.onnx",
     "TurnThreads": 2,
@@ -73,9 +93,10 @@
     // the memory.
     "GpuSocketPath": "/run/tks-gpu/gpu.sock",
 
-    // The video memory in MiB the models on the card need at their peak, measured on this card: whisper
-    // recognising and scanning. It is what the broker is asked to set aside, and it matches the voice
-    // tenant's budget in tks-gpu's settings.
+    // The video memory in MiB the models on the card need at their peak, measured on this card: 928 for
+    // whisper recognising and scanning beside mesm-tts. It is what the broker is asked to set aside, and it
+    // matches the voice tenant's budget in tks-gpu's settings. With peel and mesm-tts nothing is on the card
+    // and it is not read.
     "GpuBudgetMiB": 928
   },
 

@@ -1,3 +1,4 @@
+using TheKrystalShip.Voice.Engine.Whisper;
 using TheKrystalShip.Voice.Engine;
 
 using Whisper.net.LibraryLoader;
