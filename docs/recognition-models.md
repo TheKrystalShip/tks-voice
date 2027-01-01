@@ -84,6 +84,47 @@ Redux's published speed needs Moondream's own runtime and AVX-512, and it does w
 If whisper's accuracy or its video memory becomes a problem, Ultra on the processor is the one to measure first.
 Qwen3-ASR takes hotwords in sherpa-onnx but needs a second model for timestamps.
 
+## TinyASR
+
+Sources: the model card at `https://huggingface.co/TelegramMessenger/TinyASR` and the library at
+`https://github.com/dkaraush/tinyasr`. The figures below were measured on hotrod.
+
+**What it is.** A Zipformer-family transducer of about 60M parameters, in int4 packs of 30 to 38 MiB that each cover a
+few languages (English ships with Russian and Ukrainian). It is Apache 2.0 and runs on the processor only, through a
+Rust library with a C interface and Silero VAD built in. It offers a file mode and a live mode, and the live mode
+reports an end-of-turn probability at each pause. It gives punctuation and word times. Biasing takes raw text or a
+phrase list, fused into its beam search.
+
+**Measured.** The recordings were the owner's 54 takes from the hands-free lab: short replies, commands with game
+names, and sentences with pauses. TinyASR ran on the Ryzen 7 3800X. Whisper was the live `/speech/transcribe` route,
+primed as it is in use.
+
+| | Wrong words | Transcript exactly right | Median per utterance |
+| --- | ---: | ---: | ---: |
+| whisper `small.en`, primed, on the card | 2.2% | 50 of 54 | about 69 ms |
+| TinyASR, beam 4, two threads | 5.6% | 43 of 54 | 57 ms (49 ms on four threads) |
+| TinyASR, beam 4, the game names as phrases | 3.7% | 46 of 54 | 58 ms |
+| TinyASR, greedy | 6.3% | 42 of 54 | 49 ms |
+
+**Why it does not fit.**
+
+- **"Stop." is lost.** Two of three takes of a lone "Stop." come back empty, in both modes and with the names given.
+  Adding a second of silence after the word brings back one of the two. A recogniser that drops the word that
+  interrupts a reply cannot carry a spoken turn.
+- **Names need the phrases.** Without them, "Factorio" is written "factorial" in four of five takes. With them the
+  names are right, but biasing works only through the beam, and the library drops a phrase that encodes to a single
+  token.
+- **It is less accurate here.** Even with the names given it makes more wrong words than primed whisper on the
+  same takes.
+- **Long utterances with pauses cost more.** A 5 s sentence with hesitations takes 190 to 260 ms on two threads,
+  against whisper's near-flat time.
+- **Integration.** Nothing for .NET exists. The crate builds a static library, so the daemon would need a shared
+  build and bindings of its own.
+
+What it would bring is recognition off the card (about 120 MiB of memory) and an end-of-turn head beside the words.
+If whisper's place on the card becomes the problem, TinyASR is worth measuring again once short words survive its
+VAD.
+
 ## What makes whisper faster here, measured
 
 Measured through whisper.cpp's C interface on an RTX 3080 Ti under Windows: 71 LibriSpeech recordings of 1.6 to 15 s (read aloud, clean), 16 spoken commands with
