@@ -9,7 +9,7 @@ same question is not reopened from scratch.
 - **Take a vocabulary.** `SpeechRecogniser.Prime` hands whisper the host's names (servers, games,
   instances) as its prompt. Names like `Ketchup` are recognised only because of it.
 - **Answer short utterances quickly.** A turn is one utterance closed by a silence gap, usually under 3 s.
-  Whisper answers in about 200 ms on the card, nearly flat with utterance length.
+  Whisper answers in about 70 ms on the card, nearly flat with utterance length.
 - **Share the card.** The model server is the card's resident reservation; speech is a queued tenant of
   `tks-gpu` and fits in what is left (whisper's file is 0.47 GB).
 - **Load in-process from .NET.** The daemon is a single native binary with no network access; whisper.cpp
@@ -57,37 +57,47 @@ bears on this daemon, because inventing words on noise is whisper's failure mode
   closed by a silence gap, but it removes nothing from the list above either.
 
 If a later release adds vocabulary conditioning, Nano is the size worth measuring: noise clips for
-invented words, spoken commands carrying host names, and latency per utterance against whisper's 200 ms.
+invented words, spoken commands carrying host names, and latency per utterance against whisper's 70 ms.
 
-## Parakeet Ultra (and Redux)
+## Measured against whisper
+
+`../tools/recognition-trial/` runs a candidate and whisper over the owner's own takes: short replies, commands with
+game names, and sentences with pauses. Its `RESULTS.md` holds every run, its numbers and what each system got
+wrong. The two sections below draw on it.
+
+## Parakeet Ultra (and v3, and Redux)
 
 Sources: the model cards at `https://huggingface.co/moondream/parakeet-ultra` and
-`https://huggingface.co/moondream/parakeet-redux`, and sherpa-onnx's source. All figures are the vendor's; none were
-measured here, and neither card compares with `small.en`.
+`https://huggingface.co/moondream/parakeet-redux`, and sherpa-onnx's source.
 
 **What they are.** NVIDIA's Parakeet TDT 0.6B v3 trained further (Ultra) and cut to 1.58-bit weights (Redux), CC-BY-4.0,
-25 languages including English and Spanish but not Catalan.
+25 languages including English and Spanish but not Catalan. sherpa-onnx, which has a C# API, decodes this model type
+with hotwords; Ultra reaches it through a community int8 export.
 
-**Where Ultra is strong.** It meets this daemon's requirements on paper. sherpa-onnx has a C# API and an int8 export
-(487 MB), decodes this model type with hotwords and returns token timestamps. Its card reports 9.77% WER on AMI against
-10.86% for v3, and 5.82% against 6.72% in background noise. On the processor it would use no video memory.
+**What was measured.** Ultra is as accurate as primed whisper on the owner's takes, with other mistakes ("Do it." as
+"They were", "Make a backup." as "Like a backup?"). v3 is not: it drops short replies. On the card, through
+Moondream's own runtime, Ultra answers in a 24 ms median against whisper's 69.
 
-**Why whisper stays.** Whisper hears the owner accurately and quickly, and nothing published shows Ultra doing better here:
+**Why whisper stays.**
 
-- **Speed on this processor is unknown.** The vendor's sherpa-onnx figure is for v3 on a Zen 5 server with AVX-512.
-- **Hotwords are not a prompt.** They boost words in a beam search, which costs time and can put a name where none was said.
-- **Words invented on silence and noise** are not reported.
-- **Hotwords for each utterance** are in sherpa-onnx's C API and not in its C# wrapper.
+- **On the processor it is slow.** Through sherpa-onnx on hotrod's Ryzen 7 3800X, Ultra takes a 167 ms median on
+  four threads and 297 ms on two. A long sentence takes up to 1.9 s on two threads, and so do 12 s of silence, since
+  nothing in front of it drops what holds no speech.
+- **On the card it is large.** It took some 2.1 GiB beside the resident model server, where whisper's file is
+  0.47 GB, and Moondream's runtime is Python and torch, not a library the daemon loads.
+- **Hotwords changed nothing.** Ultra's transcripts with the game names as hotwords were word for word the ones
+  without; "Factorio" stayed "factorial" in one take of five, where primed whisper wrote every one right.
 
-Redux's published speed needs Moondream's own runtime and AVX-512, and it does worse than v3 in noise (9.04%).
+Redux's published speed needs Moondream's own runtime and AVX-512, which hotrod's processor lacks, and it does worse
+than v3 in noise (9.04% against 6.72%, the vendor's figures).
 
-If whisper's accuracy or its video memory becomes a problem, Ultra on the processor is the one to measure first.
-Qwen3-ASR takes hotwords in sherpa-onnx but needs a second model for timestamps.
+Ultra is the candidate if whisper's accuracy becomes the problem and the card has room for it. Qwen3-ASR takes
+hotwords in sherpa-onnx but needs a second model for timestamps.
 
 ## TinyASR
 
 Sources: the model card at `https://huggingface.co/TelegramMessenger/TinyASR` and the library at
-`https://github.com/dkaraush/tinyasr`. The figures below were measured on hotrod.
+`https://github.com/dkaraush/tinyasr`.
 
 **What it is.** A Zipformer-family transducer of about 60M parameters, in int4 packs of 30 to 38 MiB that each cover a
 few languages (English ships with Russian and Ukrainian). It is Apache 2.0 and runs on the processor only, through a
@@ -95,16 +105,8 @@ Rust library with a C interface and Silero VAD built in. It offers a file mode a
 reports an end-of-turn probability at each pause. It gives punctuation and word times. Biasing takes raw text or a
 phrase list, fused into its beam search.
 
-**Measured.** The recordings were the owner's 54 takes from the hands-free lab: short replies, commands with game
-names, and sentences with pauses. TinyASR ran on the Ryzen 7 3800X. Whisper was the live `/speech/transcribe` route,
-primed as it is in use.
-
-| | Wrong words | Transcript exactly right | Median per utterance |
-| --- | ---: | ---: | ---: |
-| whisper `small.en`, primed, on the card | 2.2% | 50 of 54 | about 69 ms |
-| TinyASR, beam 4, two threads | 5.6% | 43 of 54 | 57 ms (49 ms on four threads) |
-| TinyASR, beam 4, the game names as phrases | 3.7% | 46 of 54 | 58 ms |
-| TinyASR, greedy | 6.3% | 42 of 54 | 49 ms |
+**What was measured.** It is fast on the processor: a 57 ms median on two threads, 49 ms on four. It makes more wrong
+words than primed whisper (5.6% against 2.2%, 3.7% with the game names as phrases).
 
 **Why it does not fit.**
 
@@ -114,8 +116,6 @@ primed as it is in use.
 - **Names need the phrases.** Without them, "Factorio" is written "factorial" in four of five takes. With them the
   names are right, but biasing works only through the beam, and the library drops a phrase that encodes to a single
   token.
-- **It is less accurate here.** Even with the names given it makes more wrong words than primed whisper on the
-  same takes.
 - **Long utterances with pauses cost more.** A 5 s sentence with hesitations takes 190 to 260 ms on two threads,
   against whisper's near-flat time.
 - **Integration.** Nothing for .NET exists. The crate builds a static library, so the daemon would need a shared

@@ -1,0 +1,22 @@
+[package]
+name = "tinyasr-trial"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "bench"
+path = "src/main.rs"
+
+[[bin]]
+name = "live"
+path = "src/live.rs"
+
+[dependencies]
+# A checkout of https://github.com/dkaraush/tinyasr; ../RESULTS.md names the revision each run used.
+tinyasr = { path = "vendor/tinyasr" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

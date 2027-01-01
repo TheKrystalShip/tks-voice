@@ -23,6 +23,9 @@ dotnet test  tks-voice.slnx -c Release         # hermetic; no models, no card, n
 tks-voice --voices                              # what this host can say (activates the daemon; loads no model)
 ```
 
+`tools/recognition-trial/` measures a candidate recogniser against whisper on the owner's takes; its `RESULTS.md`
+holds every run.
+
 ## The daemon on a host
 
 The daemon is socket-activated. systemd binds `/run/tks-voice/voice.sock` and starts the service
