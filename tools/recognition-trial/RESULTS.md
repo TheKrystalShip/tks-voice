@@ -3,6 +3,61 @@
 Every recogniser run through this trial, newest first. "Wrong words" and "exact" come from `score.py` over the 54
 takes meant for the assistant; times are the median and the slowest of those takes, best of three passes each.
 
+## 2027-01-01: processor-only candidates (Peel Listen 1, Parakeet 110M, Kirinki-110M, Moonshine v2)
+
+The same host, recordings and whisper transcripts as the entry below. Every row runs on the processor alone. The
+names are the game names in `hotwords.txt`: as hotwords through sherpa-onnx (lower-cased for Peel, as its wrapper does),
+as keyterms for Moonshine.
+
+| System | Names | Wrong words | Exact | Median | Slowest |
+| --- | --- | ---: | ---: | ---: | ---: |
+| whisper `small.en`, primed, on the card | primed | 2.2% | 50/54 | 69 ms | |
+| Peel Listen 1, 71 MB, beam 4, 2 threads | hotwords | 3.3% | 47/54 | 40 ms | 259 ms |
+| the same, 4 threads | hotwords | | | 35 ms | 198 ms |
+| the same, 2 threads | none | 3.7% | 46/54 | 46 ms | 262 ms |
+| Peel Listen 1, 46 MB, beam 4, 2 threads | hotwords | 4.1% | 46/54 | 43 ms | 295 ms |
+| Parakeet TDT 0.6B 110M transducer, int8, greedy, 2 threads | none | 7.8% | 41/54 | 48 ms | 294 ms |
+| the same, 4 threads | none | | | 42 ms | 217 ms |
+| the same, beam 4, 2 threads | hotwords | 6.3% | 42/54 | 63 ms | 360 ms |
+| Kirinki-110M v2, verbatim, 2 threads | none | 8.5% | 38/54 | 1,080 ms | 7,110 ms |
+| the same, 4 threads | none | | | 559 ms | 3,653 ms |
+| the same, clean (its editor and number formatting) | none | 9.3% | 38/54 | 1,079 ms | 7,122 ms |
+| Moonshine v2 Small streaming, 2 cores | none | 11.9% | 29/54 | 121 ms | 498 ms |
+| the same, 4 cores | none | | | 118 ms | 547 ms |
+| the same, 2 cores | keyterms | 10.4% | 33/54 | 114 ms | 469 ms |
+| Moonshine v2 Tiny streaming, 2 cores | none | 14.4% | 28/54 | 54 ms | 254 ms |
+| the same, 2 cores | keyterms | 13.7% | 29/54 | 57 ms | 255 ms |
+
+Moonshine's runtime takes no thread count for recognition, so its rows were pinned to cores with `taskset`. Kirinki
+reports its kernels as `x86_64-avx2`, built here with `-march=native`; its published speeds are for ARM.
+
+**What each got wrong:**
+
+- Peel Listen 1, 71 MB with hotwords: "Do it." as "Do what the" once; "Factorio" as "factorial" in one of five takes
+  (in both without hotwords); "Who's online?" as "Who was online?" once; a word dropped in two long sentences
+  ("early", "drifting"). It wrote all three lone "Stop." takes, all three "Cancel." takes and every short reply. The
+  46 MB build adds "Who was online?" twice and "then" for "and".
+- Parakeet 110M: "factorial" in four of five takes, with hotwords too; "Cancel." as "Council.", "Make a backup." as
+  "Like a backup?", "Restart it." as "We're started." and "Restarted.", "Valheim" as "Valhim" and "Velhim" without
+  hotwords; "Terraria" as "Neteraria" or "Iteraria".
+- Kirinki-110M: "factorial" in five of five; "Is anyone" as "Is any one" twice; "Project Zomboid" as "projects
+  Omboy"; "Council.", "Like a backup?", "Restarted." twice.
+- Moonshine v2, both sizes: words that were not said, before the speech or in place of it ("Yeah", "Okay", "you",
+  "Mm") in about a third of the short replies; "Stop." once as "Yeah. Okay." (Small) and once as "So" (Tiny); "Stop
+  the Terraria server." as "Stopped the Terraria server." in both takes; "factorial" too.
+
+**The quiet room:** every system wrote nothing. Peel spent 259 ms on the 12 s of silence, Parakeet 110M 360 ms,
+Moonshine 75 ms, Kirinki 7,110 ms. The other two takes not meant for the assistant were not run for these.
+
+**Memory:** the whole process at its peak, Python included, one long sentence: Peel Listen 1 (71 MB) 249 MiB,
+Parakeet 110M 326 MiB. Moonshine's models are 136 MB (Small) and 44 MB (Tiny) on disk.
+
+Versions: sherpa-onnx 2.0.4; Peel Listen 1 `BananaPeelLabs/peel-listen-1` at `e0b0d515b74b`, with its own `bpe.vocab`;
+Parakeet 110M from sherpa-onnx's `asr-models` release, `sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8`,
+with a `bpe.vocab` written from `lolrazh/parakeet-tdt_ctc-110m-ONNX`'s `spiece.model` at `0c22a0839f2c` (its 1,024
+pieces match the export's tokens in order); Kirinki `FeanorLabs/Kirinki-110M` at `8ac5740cafdc`, `kirinki-110m-v2.kbin`,
+runtime `Feanor-Labs/kirinki` at `cafd4191917b`; moonshine-voice 0.1.6 with its `quantized_26_11_02` models.
+
 ## 2027-01-01: TinyASR and Parakeet (Ultra and v3) against whisper
 
 hotrod: Ryzen 7 3800X (AVX2, no AVX-512), RTX 3060 with the model server resident (9,554 MiB of 12,288 in use). No

@@ -63,7 +63,7 @@ invented words, spoken commands carrying host names, and latency per utterance a
 
 `../tools/recognition-trial/` runs a candidate and whisper over the owner's own takes: short replies, commands with
 game names, and sentences with pauses. Its `RESULTS.md` holds every run, its numbers and what each system got
-wrong. The two sections below draw on it.
+wrong. The sections below draw on it.
 
 ## Parakeet Ultra (and v3, and Redux)
 
@@ -124,6 +124,38 @@ words than primed whisper (5.6% against 2.2%, 3.7% with the game names as phrase
 What it would bring is recognition off the card (about 120 MiB of memory) and an end-of-turn head beside the words.
 If whisper's place on the card becomes the problem, TinyASR is worth measuring again once short words survive its
 VAD.
+
+## Recognisers for the processor alone
+
+Moving recognition off the card gives its memory back to the model server. Four small models were measured for
+it; `../tools/recognition-trial/RESULTS.md` holds their numbers and mistakes.
+
+**Peel Listen 1 comes nearest to whisper.** It is a 65M-parameter Zipformer transducer from BananaPeelLabs, Apache
+2.0, in int8 files of 71 MB or 46 MB, run through sherpa-onnx with the names as hotwords. On the owner's takes
+it makes 3.3% wrong words against whisper's 2.2%, and gets 47 of 54 exactly right against 50. It answers in a 40 ms
+median on two threads (35 ms on four), against whisper's 69 ms on the card, and peaks at about 250 MiB of memory
+with Python included. It writes every lone "Stop.", every "Cancel." and every short reply. What it gets wrong is a
+word in a long sentence, "Who was online?" once, and "factorial" in one of five takes with the names given.
+
+What adopting it would take:
+
+- **A second native path beside whisper.cpp:** sherpa-onnx's C library and ONNX Runtime, loaded by the daemon.
+- **Names for each utterance:** sherpa-onnx's C interface takes hotwords per stream
+  (`SherpaOnnxCreateOfflineStreamWithHotwords`). Its C# wrapper does not, so the daemon would bind that call
+  itself.
+- **Lower-case names, and written marks:** the model writes lower case with marks for capitals and punctuation,
+  which have to be turned into text as Peel's own wrapper does.
+- **A VAD in front:** 12 s of silence costs it 259 ms and produces nothing, so what holds no speech should be
+  dropped first.
+
+**The other three fall short.**
+
+- **Parakeet TDT 110M** (NVIDIA, CC-BY-4.0, sherpa-onnx's own int8 export) is as fast, with a 48 ms median, but makes
+  6.3 to 7.8% wrong words. It writes "factorial" in four takes of five even with hotwords.
+- **Kirinki-110M** (Feanor Labs), a fine-tune of that model, runs through its own runtime at 0.6 to 1.1 s a sentence
+  on this processor, with 8.5% wrong words.
+- **Moonshine v2 Small and Tiny** (MIT, their own runtime, with keyterms) write words that were not said, such as
+  "Yeah", "Okay" or "you", in about a third of the short replies, and once turn "Stop." into "Yeah. Okay.".
 
 ## What makes whisper faster here, measured
 
